@@ -401,19 +401,19 @@ static void FlMd5UtContextIsolation(_Inout_ size_t* testCount, _Inout_ size_t* f
 
 void FlMd5UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlMd5UtEmptyInput(testCount, failCount);
-	FlMd5UtQuickBrownFox(testCount, failCount);
-	FlMd5UtHelloWorld(testCount, failCount);
-	FlMd5UtSingleByteA(testCount, failCount);
-	FlMd5UtStringAbc(testCount, failCount);
-	FlMd5UtDigitString(testCount, failCount);
-	FlMd5UtLowercaseAlphabet(testCount, failCount);
-	FlMd5UtSanttuTestData(testCount, failCount);
-	FlMd5Ut64KiBZeroBytes(testCount, failCount);
-	FlMd5Ut64KiBFfBytes(testCount, failCount);
-	FlMd5UtStreamingEquality(testCount, failCount);
-	FlMd5UtZeroLengthChunkNoEffect(testCount, failCount);
-	FlMd5UtDeterminism(testCount, failCount);
-	FlMd5UtDifferentInputsDifferentOutput(testCount, failCount);
-	FlMd5UtContextIsolation(testCount, failCount);
+	FL_UT_RUN_CASE(FlMd5UtEmptyInput);
+	FL_UT_RUN_CASE(FlMd5UtQuickBrownFox);
+	FL_UT_RUN_CASE(FlMd5UtHelloWorld);
+	FL_UT_RUN_CASE(FlMd5UtSingleByteA);
+	FL_UT_RUN_CASE(FlMd5UtStringAbc);
+	FL_UT_RUN_CASE(FlMd5UtDigitString);
+	FL_UT_RUN_CASE(FlMd5UtLowercaseAlphabet);
+	FL_UT_RUN_CASE(FlMd5UtSanttuTestData);
+	FL_UT_RUN_CASE(FlMd5Ut64KiBZeroBytes);
+	FL_UT_RUN_CASE(FlMd5Ut64KiBFfBytes);
+	FL_UT_RUN_CASE(FlMd5UtStreamingEquality);
+	FL_UT_RUN_CASE(FlMd5UtZeroLengthChunkNoEffect);
+	FL_UT_RUN_CASE(FlMd5UtDeterminism);
+	FL_UT_RUN_CASE(FlMd5UtDifferentInputsDifferentOutput);
+	FL_UT_RUN_CASE(FlMd5UtContextIsolation);
 }

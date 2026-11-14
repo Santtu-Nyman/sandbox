@@ -1540,143 +1540,143 @@ static void FlUnicodeUtUtf32ValidVsInvalid(_Inout_ size_t* testCount, _Inout_ si
 void FlUnicodeUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	// UTF-8 / UTF-16 encoding conversion
-	FlUnicodeUtAsciiToUtf16Le(testCount, failCount);
-	FlUnicodeUtBmpToUtf16Le(testCount, failCount);
-	FlUnicodeUtSurrogateToUtf16Le(testCount, failCount);
-	FlUnicodeUtMixedToUtf16Le(testCount, failCount);
-	FlUnicodeUtAsciiToUtf8(testCount, failCount);
-	FlUnicodeUtBmpToUtf8(testCount, failCount);
-	FlUnicodeUtSurrogateToUtf8(testCount, failCount);
-	FlUnicodeUtEmptyInput(testCount, failCount);
-	FlUnicodeUtInvalidUtf8(testCount, failCount);
-	FlUnicodeUtLoneSurrogate(testCount, failCount);
-	FlUnicodeUtRoundTripLe(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtAsciiToUtf16Le);
+	FL_UT_RUN_CASE(FlUnicodeUtBmpToUtf16Le);
+	FL_UT_RUN_CASE(FlUnicodeUtSurrogateToUtf16Le);
+	FL_UT_RUN_CASE(FlUnicodeUtMixedToUtf16Le);
+	FL_UT_RUN_CASE(FlUnicodeUtAsciiToUtf8);
+	FL_UT_RUN_CASE(FlUnicodeUtBmpToUtf8);
+	FL_UT_RUN_CASE(FlUnicodeUtSurrogateToUtf8);
+	FL_UT_RUN_CASE(FlUnicodeUtEmptyInput);
+	FL_UT_RUN_CASE(FlUnicodeUtInvalidUtf8);
+	FL_UT_RUN_CASE(FlUnicodeUtLoneSurrogate);
+	FL_UT_RUN_CASE(FlUnicodeUtRoundTripLe);
 
 	// UTF-8 -> UTF-32
-	FlUnicodeUtAsciiToUtf32(testCount, failCount);
-	FlUnicodeUtBmpToUtf32(testCount, failCount);
-	FlUnicodeUtSupplementaryToUtf32(testCount, failCount);
-	FlUnicodeUtMixedToUtf32(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtAsciiToUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtBmpToUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtSupplementaryToUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtMixedToUtf32);
 
 	// UTF-32 -> UTF-8
-	FlUnicodeUtAsciiFromUtf32ToUtf8(testCount, failCount);
-	FlUnicodeUtBmpFromUtf32ToUtf8(testCount, failCount);
-	FlUnicodeUtSupplementaryFromUtf32ToUtf8(testCount, failCount);
-	FlUnicodeUtMixedFromUtf32ToUtf8(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtAsciiFromUtf32ToUtf8);
+	FL_UT_RUN_CASE(FlUnicodeUtBmpFromUtf32ToUtf8);
+	FL_UT_RUN_CASE(FlUnicodeUtSupplementaryFromUtf32ToUtf8);
+	FL_UT_RUN_CASE(FlUnicodeUtMixedFromUtf32ToUtf8);
 
 	// UTF-32 -> UTF-16
-	FlUnicodeUtAsciiFromUtf32ToUtf16(testCount, failCount);
-	FlUnicodeUtBmpFromUtf32ToUtf16(testCount, failCount);
-	FlUnicodeUtSupplementaryFromUtf32ToUtf16(testCount, failCount);
-	FlUnicodeUtMixedFromUtf32ToUtf16(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtAsciiFromUtf32ToUtf16);
+	FL_UT_RUN_CASE(FlUnicodeUtBmpFromUtf32ToUtf16);
+	FL_UT_RUN_CASE(FlUnicodeUtSupplementaryFromUtf32ToUtf16);
+	FL_UT_RUN_CASE(FlUnicodeUtMixedFromUtf32ToUtf16);
 
 	// UTF-16 -> UTF-32
-	FlUnicodeUtAsciiFromUtf16ToUtf32(testCount, failCount);
-	FlUnicodeUtBmpFromUtf16ToUtf32(testCount, failCount);
-	FlUnicodeUtSurrogateFromUtf16ToUtf32(testCount, failCount);
-	FlUnicodeUtMixedFromUtf16ToUtf32(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtAsciiFromUtf16ToUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtBmpFromUtf16ToUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtSurrogateFromUtf16ToUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtMixedFromUtf16ToUtf32);
 
 	// UTF-32 conversion — empty, invalid, outputBufferfer query, round-trips
-	FlUnicodeUtEmptyInputUtf32(testCount, failCount);
-	FlUnicodeUtInvalidUtf8ToUtf32(testCount, failCount);
-	FlUnicodeUtOutOfRangeUtf32CodePoint(testCount, failCount);
-	FlUnicodeUtLoneSurrogateToUtf32(testCount, failCount);
-	FlUnicodeUtUtf32BufferQuery(testCount, failCount);
-	FlUnicodeUtRoundTripUtf8Utf32(testCount, failCount);
-	FlUnicodeUtRoundTripUtf16Utf32(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtEmptyInputUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtInvalidUtf8ToUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtOutOfRangeUtf32CodePoint);
+	FL_UT_RUN_CASE(FlUnicodeUtLoneSurrogateToUtf32);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32BufferQuery);
+	FL_UT_RUN_CASE(FlUnicodeUtRoundTripUtf8Utf32);
+	FL_UT_RUN_CASE(FlUnicodeUtRoundTripUtf16Utf32);
 
 	// FlCodepointToUpperCase
-	FlUnicodeUtUpperCaseAsciiLowercase(testCount, failCount);
-	FlUnicodeUtUpperCaseAsciiUppercaseUnchanged(testCount, failCount);
-	FlUnicodeUtUpperCaseAsciiNonAlphaUnchanged(testCount, failCount);
-	FlUnicodeUtUpperCaseNonAscii(testCount, failCount);
-	FlUnicodeUtUpperCaseOutOfRange(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUpperCaseAsciiLowercase);
+	FL_UT_RUN_CASE(FlUnicodeUtUpperCaseAsciiUppercaseUnchanged);
+	FL_UT_RUN_CASE(FlUnicodeUtUpperCaseAsciiNonAlphaUnchanged);
+	FL_UT_RUN_CASE(FlUnicodeUtUpperCaseNonAscii);
+	FL_UT_RUN_CASE(FlUnicodeUtUpperCaseOutOfRange);
 
 	// FlCodepointToLowerCase
-	FlUnicodeUtLowerCaseAsciiUppercase(testCount, failCount);
-	FlUnicodeUtLowerCaseAsciiLowercaseUnchanged(testCount, failCount);
-	FlUnicodeUtLowerCaseAsciiNonAlphaUnchanged(testCount, failCount);
-	FlUnicodeUtLowerCaseNonAscii(testCount, failCount);
-	FlUnicodeUtLowerCaseOutOfRange(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtLowerCaseAsciiUppercase);
+	FL_UT_RUN_CASE(FlUnicodeUtLowerCaseAsciiLowercaseUnchanged);
+	FL_UT_RUN_CASE(FlUnicodeUtLowerCaseAsciiNonAlphaUnchanged);
+	FL_UT_RUN_CASE(FlUnicodeUtLowerCaseNonAscii);
+	FL_UT_RUN_CASE(FlUnicodeUtLowerCaseOutOfRange);
 
 	// FlCompareStringOrdinalUtf8 — ASCII
-	FlUnicodeUtUtf8CaseSensitiveEqual(testCount, failCount);
-	FlUnicodeUtUtf8CaseSensitiveLess(testCount, failCount);
-	FlUnicodeUtUtf8CaseSensitiveGreater(testCount, failCount);
-	FlUnicodeUtUtf8CaseSensitiveDifferentCase(testCount, failCount);
-	FlUnicodeUtUtf8CaseInsensitiveEqual(testCount, failCount);
-	FlUnicodeUtUtf8CaseInsensitiveLess(testCount, failCount);
-	FlUnicodeUtUtf8CaseNumberLess(testCount, failCount);
-	FlUnicodeUtUtf8EmptyEqual(testCount, failCount);
-	FlUnicodeUtUtf8EmptyLessThanNonEmpty(testCount, failCount);
-	FlUnicodeUtUtf8NullTerminated(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseSensitiveEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseSensitiveLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseSensitiveGreater);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseSensitiveDifferentCase);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseInsensitiveEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseInsensitiveLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseNumberLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8EmptyEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8EmptyLessThanNonEmpty);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8NullTerminated);
 
 	// FlCompareStringOrdinalUtf8 — Non-ASCII
-	FlUnicodeUtUtf8CaseInsensitiveAeEqual(testCount, failCount);
-	FlUnicodeUtUtf8CaseInsensitiveOeEqual(testCount, failCount);
-	FlUnicodeUtUtf8CaseInsensitiveUeEqual(testCount, failCount);
-	FlUnicodeUtUtf8CaseInsensitiveAaEqual(testCount, failCount);
-	FlUnicodeUtUtf8CaseInsensitiveNonEqual(testCount, failCount);
-	FlUnicodeUtUtf8GermanCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf8FinnishCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf8SwedishCaseInsensitive(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseInsensitiveAeEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseInsensitiveOeEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseInsensitiveUeEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseInsensitiveAaEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8CaseInsensitiveNonEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8GermanCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8FinnishCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8SwedishCaseInsensitive);
 
 	// FlCompareStringOrdinalUtf8 — Invalid sequences
-	FlUnicodeUtUtf8InvalidEqualSame(testCount, failCount);
-	FlUnicodeUtUtf8InvalidEqualSameCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf8InvalidNotEqual(testCount, failCount);
-	FlUnicodeUtUtf8InvalidNotEqualCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf8ValidVsInvalid(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8InvalidEqualSame);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8InvalidEqualSameCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8InvalidNotEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8InvalidNotEqualCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf8ValidVsInvalid);
 
 	// FlCompareStringOrdinalUtf16 — ASCII
-	FlUnicodeUtUtf16CaseSensitiveEqual(testCount, failCount);
-	FlUnicodeUtUtf16CaseSensitiveLess(testCount, failCount);
-	FlUnicodeUtUtf16CaseSensitiveGreater(testCount, failCount);
-	FlUnicodeUtUtf16CaseSensitiveDifferentCase(testCount, failCount);
-	FlUnicodeUtUtf16CaseInsensitiveEqual(testCount, failCount);
-	FlUnicodeUtUtf16CaseInsensitiveLess(testCount, failCount);
-	FlUnicodeUtUtf16CaseNumberLess(testCount, failCount);
-	FlUnicodeUtUtf16EmptyEqual(testCount, failCount);
-	FlUnicodeUtUtf16EmptyLessThanNonEmpty(testCount, failCount);
-	FlUnicodeUtUtf16NullTerminated(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseSensitiveEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseSensitiveLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseSensitiveGreater);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseSensitiveDifferentCase);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseInsensitiveEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseInsensitiveLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseNumberLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16EmptyEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16EmptyLessThanNonEmpty);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16NullTerminated);
 
 	// FlCompareStringOrdinalUtf16 — Non-ASCII
-	FlUnicodeUtUtf16CaseInsensitiveNonAsciiEqual(testCount, failCount);
-	FlUnicodeUtUtf16CaseInsensitiveNonEqual(testCount, failCount);
-	FlUnicodeUtUtf16GermanCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf16FinnishCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf16SwedishCaseInsensitive(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseInsensitiveNonAsciiEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16CaseInsensitiveNonEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16GermanCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16FinnishCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16SwedishCaseInsensitive);
 
 	// FlCompareStringOrdinalUtf16 — Lone surrogates
-	FlUnicodeUtUtf16LoneSurrogateEqual(testCount, failCount);
-	FlUnicodeUtUtf16DifferentLoneSurrogatesEqual(testCount, failCount);
-	FlUnicodeUtUtf16ValidAfterLoneSurrogate(testCount, failCount);
-	FlUnicodeUtUtf16LoneSurrogateVsValidChar(testCount, failCount);
-	FlUnicodeUtUtf16ValidCharVsLoneSurrogate(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16LoneSurrogateEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16DifferentLoneSurrogatesEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16ValidAfterLoneSurrogate);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16LoneSurrogateVsValidChar);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf16ValidCharVsLoneSurrogate);
 
 	// FlCompareStringOrdinalUtf32 — ASCII
-	FlUnicodeUtUtf32CaseSensitiveEqual(testCount, failCount);
-	FlUnicodeUtUtf32CaseSensitiveLess(testCount, failCount);
-	FlUnicodeUtUtf32CaseSensitiveGreater(testCount, failCount);
-	FlUnicodeUtUtf32CaseSensitiveDifferentCase(testCount, failCount);
-	FlUnicodeUtUtf32CaseInsensitiveEqual(testCount, failCount);
-	FlUnicodeUtUtf32CaseInsensitiveLess(testCount, failCount);
-	FlUnicodeUtUtf32CaseNumberLess(testCount, failCount);
-	FlUnicodeUtUtf32EmptyEqual(testCount, failCount);
-	FlUnicodeUtUtf32EmptyLessThanNonEmpty(testCount, failCount);
-	FlUnicodeUtUtf32NullTerminated(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseSensitiveEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseSensitiveLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseSensitiveGreater);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseSensitiveDifferentCase);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseInsensitiveEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseInsensitiveLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseNumberLess);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32EmptyEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32EmptyLessThanNonEmpty);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32NullTerminated);
 
 	// FlCompareStringOrdinalUtf32 — Non-ASCII
-	FlUnicodeUtUtf32CaseInsensitiveNonAsciiEqual(testCount, failCount);
-	FlUnicodeUtUtf32CaseInsensitiveNonEqual(testCount, failCount);
-	FlUnicodeUtUtf32GermanCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf32FinnishCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf32SwedishCaseInsensitive(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseInsensitiveNonAsciiEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32CaseInsensitiveNonEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32GermanCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32FinnishCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32SwedishCaseInsensitive);
 
 	// FlCompareStringOrdinalUtf32 — Invalid (out-of-range code points)
-	FlUnicodeUtUtf32InvalidEqualSame(testCount, failCount);
-	FlUnicodeUtUtf32InvalidEqualSameCaseInsensitive(testCount, failCount);
-	FlUnicodeUtUtf32InvalidNotEqual(testCount, failCount);
-	FlUnicodeUtUtf32ValidAfterInvalid(testCount, failCount);
-	FlUnicodeUtUtf32ValidVsInvalid(testCount, failCount);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32InvalidEqualSame);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32InvalidEqualSameCaseInsensitive);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32InvalidNotEqual);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32ValidAfterInvalid);
+	FL_UT_RUN_CASE(FlUnicodeUtUtf32ValidVsInvalid);
 }

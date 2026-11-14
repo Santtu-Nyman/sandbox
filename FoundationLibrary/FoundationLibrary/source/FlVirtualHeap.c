@@ -1230,7 +1230,7 @@ void FlVirtualHeapFree(_Inout_ FLVirtualHeap* heap, _Pre_maybenull_ _Post_invali
 	}
 }
 
-_Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapReAllocate(
+_Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapReAllocate(
 	_Inout_ FLVirtualHeap* heap,
 	_Pre_maybenull_ _Post_invalid_ void* allocation,
 	_In_ size_t size)

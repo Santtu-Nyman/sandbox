@@ -407,16 +407,16 @@ static void FlRandomUtRandom32BitNumberDelta(_Inout_ size_t* testCount, _Inout_ 
 
 void FlRandomUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlRandomUtNotAllZeroes(testCount, failCount);
-	FlRandomUtNoStuckBit(testCount, failCount);
-	FlRandomUtDistinctIntegers(testCount, failCount);
-	FlRandomUtNoLongRuns(testCount, failCount);
-	FlRandomUtUniformDistribution(testCount, failCount);
-	FlRandomUtNoRepeatingPattern(testCount, failCount);
-	FlRandomUtChiSquared(testCount, failCount);
-	FlRandomUtShannonEntropy(testCount, failCount);
-	FlRandomUtSerialAutocorrelation(testCount, failCount);
-	FlRandomUtRandom8BitNumberDelta(testCount, failCount);
-	FlRandomUtRandom16BitNumberDelta(testCount, failCount);
-	FlRandomUtRandom32BitNumberDelta(testCount, failCount);
+	FL_UT_RUN_CASE(FlRandomUtNotAllZeroes);
+	FL_UT_RUN_CASE(FlRandomUtNoStuckBit);
+	FL_UT_RUN_CASE(FlRandomUtDistinctIntegers);
+	FL_UT_RUN_CASE(FlRandomUtNoLongRuns);
+	FL_UT_RUN_CASE(FlRandomUtUniformDistribution);
+	FL_UT_RUN_CASE(FlRandomUtNoRepeatingPattern);
+	FL_UT_RUN_CASE(FlRandomUtChiSquared);
+	FL_UT_RUN_CASE(FlRandomUtShannonEntropy);
+	FL_UT_RUN_CASE(FlRandomUtSerialAutocorrelation);
+	FL_UT_RUN_CASE(FlRandomUtRandom8BitNumberDelta);
+	FL_UT_RUN_CASE(FlRandomUtRandom16BitNumberDelta);
+	FL_UT_RUN_CASE(FlRandomUtRandom32BitNumberDelta);
 }

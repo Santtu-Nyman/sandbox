@@ -44,6 +44,10 @@ extern "C" {
 
 #define FL_UUID_SIZE 16
 
+// Length in characters of the UUID string written by FlUuidEncodeStringUtf8 and FlUuidEncodeStringUtf16,
+// including the surrounding '{' and '}' characters and excluding any null terminator.
+#define FL_UUID_STRING_LENGTH 38
+
 void FlUuidCreateRandomId(_Out_writes_bytes_all_(FL_UUID_SIZE) void* uuid);
 /*
 	Procedure:
@@ -59,7 +63,7 @@ void FlUuidCreateRandomId(_Out_writes_bytes_all_(FL_UUID_SIZE) void* uuid);
 			Pointer to a buffer that will receive a new random UUID.
 */
 
-size_t FlUuidEncodeStringUtf8(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _Out_writes_to_(38,return) char* buffer);
+size_t FlUuidEncodeStringUtf8(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _Out_writes_to_(FL_UUID_STRING_LENGTH, return) char* buffer);
 /*
 	Procedure:
 		FlUuidEncodeString
@@ -108,7 +112,7 @@ _Success_(return != 0) size_t FlUuidDecodeStringUtf8(_Out_writes_bytes_all_(FL_U
 
 */
 
-size_t FlUuidEncodeStringUtf16(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _Out_writes_to_(38,return) WCHAR* buffer);
+size_t FlUuidEncodeStringUtf16(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _Out_writes_to_(FL_UUID_STRING_LENGTH, return) WCHAR* buffer);
 /*
 	Procedure:
 		FlUuidEncodeString

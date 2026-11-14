@@ -34,10 +34,27 @@
 
 			void FlXxxUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 
-		The function increments *testCount for every check performed and
-		*failCount for every check that fails.  The FL_UT_CHECK macro depends
-		on the parameter names being exactly testCount and failCount so all
-		UT test functions must use those names for the counter parameters.
+		The counters are counted in test cases, not in checks.  The run function
+		increments *testCount by one for every test case it runs and *failCount
+		by one for every test case in which at least one check failed.  A test
+		case is one written test function, so a test case that repeats the same
+		check over a table of inputs, over a range of parameters or over every
+		prefix of an input is still one test case.  The reported numbers
+		therefore say how many of the written test cases pass, which does not
+		change when a case is given more inputs to cover.
+
+		A test case is a function with the signature:
+
+			void FlXxxUtCaseName(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+
+		and it is run from the run function with the FL_UT_RUN_CASE macro, which
+		is what turns the checks of the case into the single case result.  Inside
+		a test case the counters count checks, so every check that fails still
+		prints its own diagnostic line.
+
+		Both macros depend on the parameter names being exactly testCount and
+		failCount, so all UT functions must use those names for the counter
+		parameters.
 */
 
 #ifndef FL_UT_H
@@ -57,6 +74,25 @@
 		{ \
 			++(*failCount); \
 			printf("FAIL [%s]: %s\n", (test_name), #condition); \
+		} \
+	} while (0)
+
+// Runs one test case and counts it as one test, whatever number of checks the
+// case performs.  The case counts as failed when at least one of its checks
+// failed.  The checks of the case are counted into counters of their own, so a
+// case that covers more inputs does not change the reported numbers, and every
+// failing check still prints its own diagnostic line.  testCount and failCount
+// must be the names of the size_t pointer parameters in scope where this macro
+// is used.
+#define FL_UT_RUN_CASE(case_function) \
+	do { \
+		size_t caseCheckCount = 0; \
+		size_t caseCheckFailCount = 0; \
+		(case_function)(&caseCheckCount, &caseCheckFailCount); \
+		++(*testCount); \
+		if (caseCheckFailCount != 0) \
+		{ \
+			++(*failCount); \
 		} \
 	} while (0)
 

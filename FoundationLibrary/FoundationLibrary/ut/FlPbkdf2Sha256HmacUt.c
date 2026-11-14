@@ -390,23 +390,23 @@ static void FlPbkdf2Sha256HmacUtCase4(_Inout_ size_t* testCount, _Inout_ size_t*
 
 void FlPbkdf2Sha256HmacUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlPbkdf2Sha256HmacUtRfc7914Tc1(testCount, failCount);
-	FlPbkdf2Sha256HmacUtSingleBlock(testCount, failCount);
-	FlPbkdf2Sha256HmacUtMultipleIterations(testCount, failCount);
-	FlPbkdf2Sha256HmacUtSubBlockOutput(testCount, failCount);
-	FlPbkdf2Sha256HmacUtCrossBlockBoundary(testCount, failCount);
-	FlPbkdf2Sha256HmacUtEmptyPassword(testCount, failCount);
-	FlPbkdf2Sha256HmacUtEmptySalt(testCount, failCount);
-	FlPbkdf2Sha256HmacUtSanttuTestData(testCount, failCount);
-	FlPbkdf2Sha256HmacUtZeroIterations(testCount, failCount);
-	FlPbkdf2Sha256HmacUtDeterminism(testCount, failCount);
-	FlPbkdf2Sha256HmacUtDifferentPasswordsDifferentOutput(testCount, failCount);
-	FlPbkdf2Sha256HmacUtDifferentSaltsDifferentOutput(testCount, failCount);
-	FlPbkdf2Sha256HmacUtDifferentIterationsDifferentOutput(testCount, failCount);
-	FlPbkdf2Sha256HmacUtOutputPrefixConsistency(testCount, failCount);
-	FlPbkdf2Sha256HmacUtCase0(testCount, failCount);
-	FlPbkdf2Sha256HmacUtCase1(testCount, failCount);
-	FlPbkdf2Sha256HmacUtCase2(testCount, failCount);
-	FlPbkdf2Sha256HmacUtCase3(testCount, failCount);
-	FlPbkdf2Sha256HmacUtCase4(testCount, failCount);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtRfc7914Tc1);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtSingleBlock);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtMultipleIterations);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtSubBlockOutput);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtCrossBlockBoundary);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtEmptyPassword);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtEmptySalt);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtSanttuTestData);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtZeroIterations);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtDeterminism);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtDifferentPasswordsDifferentOutput);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtDifferentSaltsDifferentOutput);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtDifferentIterationsDifferentOutput);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtOutputPrefixConsistency);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtCase0);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtCase1);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtCase2);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtCase3);
+	FL_UT_RUN_CASE(FlPbkdf2Sha256HmacUtCase4);
 }

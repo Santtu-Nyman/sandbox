@@ -422,19 +422,19 @@ static void FlSha256UtContextIsolation(_Inout_ size_t* testCount, _Inout_ size_t
 
 void FlSha256UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlSha256UtEmptyInput(testCount, failCount);
-	FlSha256UtQuickBrownFox(testCount, failCount);
-	FlSha256UtHelloWorld(testCount, failCount);
-	FlSha256UtSingleByteA(testCount, failCount);
-	FlSha256UtStringAbc(testCount, failCount);
-	FlSha256UtDigitString(testCount, failCount);
-	FlSha256UtLowercaseAlphabet(testCount, failCount);
-	FlSha256UtSanttuTestData(testCount, failCount);
-	FlSha256Ut64KiBZeroBytes(testCount, failCount);
-	FlSha256Ut64KiBFfBytes(testCount, failCount);
-	FlSha256UtStreamingEquality(testCount, failCount);
-	FlSha256UtZeroLengthChunkNoEffect(testCount, failCount);
-	FlSha256UtDeterminism(testCount, failCount);
-	FlSha256UtDifferentInputsDifferentOutput(testCount, failCount);
-	FlSha256UtContextIsolation(testCount, failCount);
+	FL_UT_RUN_CASE(FlSha256UtEmptyInput);
+	FL_UT_RUN_CASE(FlSha256UtQuickBrownFox);
+	FL_UT_RUN_CASE(FlSha256UtHelloWorld);
+	FL_UT_RUN_CASE(FlSha256UtSingleByteA);
+	FL_UT_RUN_CASE(FlSha256UtStringAbc);
+	FL_UT_RUN_CASE(FlSha256UtDigitString);
+	FL_UT_RUN_CASE(FlSha256UtLowercaseAlphabet);
+	FL_UT_RUN_CASE(FlSha256UtSanttuTestData);
+	FL_UT_RUN_CASE(FlSha256Ut64KiBZeroBytes);
+	FL_UT_RUN_CASE(FlSha256Ut64KiBFfBytes);
+	FL_UT_RUN_CASE(FlSha256UtStreamingEquality);
+	FL_UT_RUN_CASE(FlSha256UtZeroLengthChunkNoEffect);
+	FL_UT_RUN_CASE(FlSha256UtDeterminism);
+	FL_UT_RUN_CASE(FlSha256UtDifferentInputsDifferentOutput);
+	FL_UT_RUN_CASE(FlSha256UtContextIsolation);
 }

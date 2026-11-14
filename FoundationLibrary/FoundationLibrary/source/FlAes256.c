@@ -785,7 +785,7 @@ static void FlAes256GcmComputeInitialCounter(_In_reads_(32) const uint64_t* hash
 	}
 }
 
-void FlAes256GcmEncrypt(_In_reads_bytes_(FL_AES256_KEY_SIZE) const void* key, _In_ size_t nonceSize, _In_reads_bytes_(nonceSize) const void* nonce, _In_ size_t aadSize, _In_reads_bytes_(aadSize) const void* aad, _In_ size_t textSize, _In_reads_bytes_(textSize) const void* plainText, _Out_writes_bytes_all_(textSize) void* cipherText, _Out_writes_bytes_all_(FL_AES256_GCM_TAG_SIZE) void* tag)
+void FlAes256GcmEncrypt(_In_reads_bytes_(FL_AES256_KEY_SIZE) const void* key, _In_ size_t nonceSize, _In_reads_bytes_(nonceSize) const void* nonce, _In_ size_t aadSize, _In_reads_bytes_opt_(aadSize) _When_(aadSize != 0, _Pre_notnull_) const void* aad, _In_ size_t textSize, _In_reads_bytes_opt_(textSize) _When_(textSize != 0, _Pre_notnull_) const void* plainText, _Out_writes_bytes_all_opt_(textSize) _When_(textSize != 0, _Pre_notnull_) void* cipherText, _Out_writes_bytes_all_(FL_AES256_GCM_TAG_SIZE) void* tag)
 {
 	uint8_t roundKey[FL_AES256_ROUND_KEY_SIZE];
 	FlAes256KeyExpansion(key, &roundKey[0]);
@@ -954,7 +954,7 @@ void FlAes256GcmEncrypt(_In_reads_bytes_(FL_AES256_KEY_SIZE) const void* key, _I
 	}
 }
 
-int FlAes256GcmDecrypt(_In_reads_bytes_(FL_AES256_KEY_SIZE) const void* key, _In_ size_t nonceSize, _In_reads_bytes_(nonceSize) const void* nonce, _In_ size_t aadSize, _In_reads_bytes_(aadSize) const void* aad, _In_ size_t textSize, _In_reads_bytes_(textSize) const void* cipherText, _Out_writes_bytes_all_(textSize) void* plainText, _In_reads_bytes_(FL_AES256_GCM_TAG_SIZE) const void* tag)
+_Success_(return != 0) int FlAes256GcmDecrypt(_In_reads_bytes_(FL_AES256_KEY_SIZE) const void* key, _In_ size_t nonceSize, _In_reads_bytes_(nonceSize) const void* nonce, _In_ size_t aadSize, _In_reads_bytes_opt_(aadSize) _When_(aadSize != 0, _Pre_notnull_) const void* aad, _In_ size_t textSize, _In_reads_bytes_opt_(textSize) _When_(textSize != 0, _Pre_notnull_) const void* cipherText, _Out_writes_bytes_all_opt_(textSize) _When_(textSize != 0, _Pre_notnull_) void* plainText, _In_reads_bytes_(FL_AES256_GCM_TAG_SIZE) const void* tag)
 {
 	uint8_t roundKey[FL_AES256_ROUND_KEY_SIZE];
 	FlAes256KeyExpansion(key, &roundKey[0]);

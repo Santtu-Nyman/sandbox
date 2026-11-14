@@ -316,21 +316,21 @@ static void FlCrc32Ut64KiBFfBytes(_Inout_ size_t* testCount, _Inout_ size_t* fai
 
 void FlCrc32UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlCrc32UtEmptyInput(testCount, failCount);
-	FlCrc32UtCanonicalCheckValue(testCount, failCount);
-	FlCrc32UtSingleByteA(testCount, failCount);
-	FlCrc32UtStringAbc(testCount, failCount);
-	FlCrc32UtQuickBrownFox(testCount, failCount);
-	FlCrc32UtStreamingEquality(testCount, failCount);
-	FlCrc32UtZeroLengthChunkNoEffect(testCount, failCount);
-	FlCrc32UtDeterminism(testCount, failCount);
-	FlCrc32UtDifferentInputsDifferentOutput(testCount, failCount);
-	FlCrc32UtContextIsolation(testCount, failCount);
-	FlCrc32UtAllByteValues(testCount, failCount);
-	FlCrc32Ut1024ZeroBytes(testCount, failCount);
-	FlCrc32UtHelloWorld(testCount, failCount);
-	FlCrc32UtLowercaseAlphabet(testCount, failCount);
-	FlCrc32UtSanttuTestData(testCount, failCount);
-	FlCrc32Ut64KiBZeroBytes(testCount, failCount);
-	FlCrc32Ut64KiBFfBytes(testCount, failCount);
+	FL_UT_RUN_CASE(FlCrc32UtEmptyInput);
+	FL_UT_RUN_CASE(FlCrc32UtCanonicalCheckValue);
+	FL_UT_RUN_CASE(FlCrc32UtSingleByteA);
+	FL_UT_RUN_CASE(FlCrc32UtStringAbc);
+	FL_UT_RUN_CASE(FlCrc32UtQuickBrownFox);
+	FL_UT_RUN_CASE(FlCrc32UtStreamingEquality);
+	FL_UT_RUN_CASE(FlCrc32UtZeroLengthChunkNoEffect);
+	FL_UT_RUN_CASE(FlCrc32UtDeterminism);
+	FL_UT_RUN_CASE(FlCrc32UtDifferentInputsDifferentOutput);
+	FL_UT_RUN_CASE(FlCrc32UtContextIsolation);
+	FL_UT_RUN_CASE(FlCrc32UtAllByteValues);
+	FL_UT_RUN_CASE(FlCrc32Ut1024ZeroBytes);
+	FL_UT_RUN_CASE(FlCrc32UtHelloWorld);
+	FL_UT_RUN_CASE(FlCrc32UtLowercaseAlphabet);
+	FL_UT_RUN_CASE(FlCrc32UtSanttuTestData);
+	FL_UT_RUN_CASE(FlCrc32Ut64KiBZeroBytes);
+	FL_UT_RUN_CASE(FlCrc32Ut64KiBFfBytes);
 }

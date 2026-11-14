@@ -44,7 +44,7 @@ void FlUuidCreateRandomId(_Out_writes_bytes_all_(FL_UUID_SIZE) void* uuid)
 	randomIdBytes[8] = (randomIdBytes[8] & 0x3F) | 0x80;
 }
 
-size_t FlUuidEncodeStringUtf8(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _Out_writes_to_(38,return) char* buffer)
+size_t FlUuidEncodeStringUtf8(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _Out_writes_to_(FL_UUID_STRING_LENGTH, return) char* buffer)
 {
 	// The length is always 38, so having a length parameter is pointless
 	*buffer++ = '{';
@@ -65,7 +65,7 @@ size_t FlUuidEncodeStringUtf8(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _
 	return 38;
 }
 
-size_t FlUuidDecodeStringUtf8(_Out_writes_bytes_all_(FL_UUID_SIZE) void* uuid, _In_ size_t length, _In_reads_(length) const char* string)
+_Success_(return != 0) size_t FlUuidDecodeStringUtf8(_Out_writes_bytes_all_(FL_UUID_SIZE) void* uuid, _In_ size_t length, _In_reads_(length) const char* string)
 {
 	// The actual UUID length is 38 or 36 depending on whether it has brackets or not
 	size_t decodedLength;
@@ -136,7 +136,7 @@ size_t FlUuidDecodeStringUtf8(_Out_writes_bytes_all_(FL_UUID_SIZE) void* uuid, _
 	return decodedLength;
 }
 
-size_t FlUuidEncodeStringUtf16(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _Out_writes_to_(38,return) WCHAR* buffer)
+size_t FlUuidEncodeStringUtf16(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, _Out_writes_to_(FL_UUID_STRING_LENGTH, return) WCHAR* buffer)
 {
 	// The length is always 38, so having a length parameter is pointless
 	*buffer++ = L'{';
@@ -157,7 +157,7 @@ size_t FlUuidEncodeStringUtf16(_In_reads_bytes_(FL_UUID_SIZE) const void* uuid, 
 	return 38;
 }
 
-size_t FlUuidDecodeStringUtf16(_Out_writes_bytes_all_(FL_UUID_SIZE) void* uuid, _In_ size_t length, _In_reads_(length) const WCHAR* string)
+_Success_(return != 0) size_t FlUuidDecodeStringUtf16(_Out_writes_bytes_all_(FL_UUID_SIZE) void* uuid, _In_ size_t length, _In_reads_(length) const WCHAR* string)
 {
 	// The actual UUID length is 38 or 36 depending on whether it has brackets or not
 	size_t decodedLength;

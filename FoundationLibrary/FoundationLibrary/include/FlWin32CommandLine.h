@@ -52,7 +52,7 @@ extern "C" {
 #include "FlSAL.h"
 #include "FlHRESULT.h"
 
-HRESULT FlWin32CommandLineToArgumentsUtf16(_In_ _Null_terminated_ const WCHAR* win32CommandLine, _In_ size_t bufferSize, _Out_writes_bytes_to_(bufferSize, *bufferRequiredAddress) WCHAR** argumentBuffer, _Out_ size_t* bufferRequiredAddress, _Out_ size_t* argumentCountAddress);
+HRESULT FlWin32CommandLineToArgumentsUtf16(_In_opt_z_ const WCHAR* win32CommandLine, _In_ size_t bufferSize, _Out_writes_bytes_to_opt_(bufferSize, *bufferRequiredAddress) _When_(bufferSize != 0, _Pre_notnull_) WCHAR** argumentBuffer, _Out_ size_t* bufferRequiredAddress, _Out_ size_t* argumentCountAddress);
 /*
 	Function:
 		FlWin32CommandLineToArgumentsUtf16
@@ -99,7 +99,7 @@ HRESULT FlWin32CommandLineToArgumentsUtf16(_In_ _Null_terminated_ const WCHAR* w
 		Returns another HRESULT error code on failure.
 */
 
-HRESULT FlWin32CommandLineToArgumentsUtf8(_In_ _Null_terminated_ const WCHAR* win32CommandLine, _In_ size_t bufferSize, _Out_writes_bytes_to_(bufferSize, *bufferRequiredAddress) char** argumentBuffer, _Out_ size_t* bufferRequiredAddress, _Out_ size_t* argumentCountAddress);
+HRESULT FlWin32CommandLineToArgumentsUtf8(_In_opt_z_ const WCHAR* win32CommandLine, _In_ size_t bufferSize, _Out_writes_bytes_to_opt_(bufferSize, *bufferRequiredAddress) _When_(bufferSize != 0, _Pre_notnull_) char** argumentBuffer, _Out_ size_t* bufferRequiredAddress, _Out_ size_t* argumentCountAddress);
 /*
 	Function:
 		FlWin32CommandLineToArgumentsUtf8
@@ -147,7 +147,7 @@ HRESULT FlWin32CommandLineToArgumentsUtf8(_In_ _Null_terminated_ const WCHAR* wi
 		Returns another HRESULT error code on failure.
 */
 
-_Success_(return != NULL) WCHAR** FlCommandLineToArgvW(_In_ _Null_terminated_ const WCHAR* win32CommandLine, _Out_ int* argumentCountAddress);
+_Success_(return != NULL) WCHAR** FlCommandLineToArgvW(_In_opt_z_ const WCHAR* win32CommandLine, _Out_ int* argumentCountAddress);
 /*
 	Function:
 		FlCommandLineToArgvW

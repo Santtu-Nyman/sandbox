@@ -487,19 +487,19 @@ static void FlSha256HmacUtContextIsolation(_Inout_ size_t* testCount, _Inout_ si
 
 void FlSha256HmacUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlSha256HmacUtRfc4231Tc1(testCount, failCount);
-	FlSha256HmacUtRfc4231Tc2(testCount, failCount);
-	FlSha256HmacUtRfc4231Tc3(testCount, failCount);
-	FlSha256HmacUtRfc4231Tc4(testCount, failCount);
-	FlSha256HmacUtRfc4231Tc6(testCount, failCount);
-	FlSha256HmacUtRfc4231Tc7(testCount, failCount);
-	FlSha256HmacUtEmptyData(testCount, failCount);
-	FlSha256HmacUtEmptyKey(testCount, failCount);
-	FlSha256HmacUtBlockSizeKey(testCount, failCount);
-	FlSha256HmacUtSanttuTestData(testCount, failCount);
-	FlSha256HmacUtStreamingEquality(testCount, failCount);
-	FlSha256HmacUtZeroLengthChunkNoEffect(testCount, failCount);
-	FlSha256HmacUtDeterminism(testCount, failCount);
-	FlSha256HmacUtDifferentKeysDifferentOutput(testCount, failCount);
-	FlSha256HmacUtContextIsolation(testCount, failCount);
+	FL_UT_RUN_CASE(FlSha256HmacUtRfc4231Tc1);
+	FL_UT_RUN_CASE(FlSha256HmacUtRfc4231Tc2);
+	FL_UT_RUN_CASE(FlSha256HmacUtRfc4231Tc3);
+	FL_UT_RUN_CASE(FlSha256HmacUtRfc4231Tc4);
+	FL_UT_RUN_CASE(FlSha256HmacUtRfc4231Tc6);
+	FL_UT_RUN_CASE(FlSha256HmacUtRfc4231Tc7);
+	FL_UT_RUN_CASE(FlSha256HmacUtEmptyData);
+	FL_UT_RUN_CASE(FlSha256HmacUtEmptyKey);
+	FL_UT_RUN_CASE(FlSha256HmacUtBlockSizeKey);
+	FL_UT_RUN_CASE(FlSha256HmacUtSanttuTestData);
+	FL_UT_RUN_CASE(FlSha256HmacUtStreamingEquality);
+	FL_UT_RUN_CASE(FlSha256HmacUtZeroLengthChunkNoEffect);
+	FL_UT_RUN_CASE(FlSha256HmacUtDeterminism);
+	FL_UT_RUN_CASE(FlSha256HmacUtDifferentKeysDifferentOutput);
+	FL_UT_RUN_CASE(FlSha256HmacUtContextIsolation);
 }

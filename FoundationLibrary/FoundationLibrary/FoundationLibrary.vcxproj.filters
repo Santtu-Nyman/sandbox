@@ -36,6 +36,9 @@
     <ClInclude Include="include\flHRESULT.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
+    <ClInclude Include="include\FlHttp.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
     <ClInclude Include="include\FlMd5.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
@@ -89,6 +92,9 @@
     <ClCompile Include="source\FlFraction64.c">
       <Filter>Source Files\source</Filter>
     </ClCompile>
+    <ClCompile Include="source\FlHttp.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
     <ClCompile Include="source\FlMd5.c">
       <Filter>Source Files\source</Filter>
     </ClCompile>
@@ -129,6 +135,9 @@
       <Filter>Source Files\ut</Filter>
     </ClCompile>
     <ClCompile Include="ut\FlFraction64Ut.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlHttpUt.c">
       <Filter>Source Files\ut</Filter>
     </ClCompile>
     <ClCompile Include="ut\FlMd5Ut.c">

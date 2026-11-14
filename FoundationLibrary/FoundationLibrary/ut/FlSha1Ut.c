@@ -412,19 +412,19 @@ static void FlSha1UtContextIsolation(_Inout_ size_t* testCount, _Inout_ size_t* 
 
 void FlSha1UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlSha1UtEmptyInput(testCount, failCount);
-	FlSha1UtQuickBrownFox(testCount, failCount);
-	FlSha1UtHelloWorld(testCount, failCount);
-	FlSha1UtSingleByteA(testCount, failCount);
-	FlSha1UtStringAbc(testCount, failCount);
-	FlSha1UtDigitString(testCount, failCount);
-	FlSha1UtLowercaseAlphabet(testCount, failCount);
-	FlSha1UtSanttuTestData(testCount, failCount);
-	FlSha1Ut64KiBZeroBytes(testCount, failCount);
-	FlSha1Ut64KiBFfBytes(testCount, failCount);
-	FlSha1UtStreamingEquality(testCount, failCount);
-	FlSha1UtZeroLengthChunkNoEffect(testCount, failCount);
-	FlSha1UtDeterminism(testCount, failCount);
-	FlSha1UtDifferentInputsDifferentOutput(testCount, failCount);
-	FlSha1UtContextIsolation(testCount, failCount);
+	FL_UT_RUN_CASE(FlSha1UtEmptyInput);
+	FL_UT_RUN_CASE(FlSha1UtQuickBrownFox);
+	FL_UT_RUN_CASE(FlSha1UtHelloWorld);
+	FL_UT_RUN_CASE(FlSha1UtSingleByteA);
+	FL_UT_RUN_CASE(FlSha1UtStringAbc);
+	FL_UT_RUN_CASE(FlSha1UtDigitString);
+	FL_UT_RUN_CASE(FlSha1UtLowercaseAlphabet);
+	FL_UT_RUN_CASE(FlSha1UtSanttuTestData);
+	FL_UT_RUN_CASE(FlSha1Ut64KiBZeroBytes);
+	FL_UT_RUN_CASE(FlSha1Ut64KiBFfBytes);
+	FL_UT_RUN_CASE(FlSha1UtStreamingEquality);
+	FL_UT_RUN_CASE(FlSha1UtZeroLengthChunkNoEffect);
+	FL_UT_RUN_CASE(FlSha1UtDeterminism);
+	FL_UT_RUN_CASE(FlSha1UtDifferentInputsDifferentOutput);
+	FL_UT_RUN_CASE(FlSha1UtContextIsolation);
 }

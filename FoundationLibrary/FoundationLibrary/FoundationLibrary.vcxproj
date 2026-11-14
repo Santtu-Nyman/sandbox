@@ -155,6 +155,7 @@
     <ClInclude Include="include\FlCrc32.h" />
     <ClInclude Include="include\FlFraction64.h" />
     <ClInclude Include="include\flHRESULT.h" />
+    <ClInclude Include="include\FlHttp.h" />
     <ClInclude Include="include\FlMd5.h" />
     <ClInclude Include="include\FlPbkdf2Sha256Hmac.h" />
     <ClInclude Include="include\FlRandom.h" />
@@ -174,6 +175,7 @@
     <ClCompile Include="source\FlAes256.c" />
     <ClCompile Include="source\FlCrc32.c" />
     <ClCompile Include="source\FlFraction64.c" />
+    <ClCompile Include="source\FlHttp.c" />
     <ClCompile Include="source\FlMd5.c" />
     <ClCompile Include="source\FlPbkdf2Sha256Hmac.c" />
     <ClCompile Include="source\FlRandom.c" />
@@ -189,6 +191,7 @@
     <ClCompile Include="ut\FlAes256Ut.c" />
     <ClCompile Include="ut\FlCrc32Ut.c" />
     <ClCompile Include="ut\FlFraction64Ut.c" />
+    <ClCompile Include="ut\FlHttpUt.c" />
     <ClCompile Include="ut\FlMd5Ut.c" />
     <ClCompile Include="ut\FlPbkdf2Sha256HmacUt.c" />
     <ClCompile Include="ut\FlRandomFileNameUt.c" />

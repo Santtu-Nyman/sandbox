@@ -72,7 +72,7 @@ uint64_t FlDecodeFraction64(_In_ size_t length, _In_reads_(length) const char* t
 	return high;
 }
 
-size_t FlEncodeFraction64(_In_ uint64_t value, _In_ int precision, _Out_writes_to_(FL_FRACTION_64_MAX_LENGTH,return) char* text)
+size_t FlEncodeFraction64(_In_ uint64_t value, _In_ int precision, _When_(precision == FL_FRACTION_64_FULL_PRECISION, _Out_writes_to_(FL_FRACTION_64_MAX_LENGTH, return)) _When_(precision != FL_FRACTION_64_FULL_PRECISION, _Out_writes_to_(precision, return)) char* text)
 {
 	assert(precision >= 0 && precision <= FL_FRACTION_64_FULL_PRECISION);
 #ifdef _MSC_VER

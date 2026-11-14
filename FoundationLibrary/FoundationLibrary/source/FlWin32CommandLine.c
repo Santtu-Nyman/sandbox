@@ -41,7 +41,7 @@ extern "C" {
 
 #define FL_LOCAL_IS_POSITIVE_POWER_OF_2(N)  (((N) - 1) < ((N) ^ ((N) - 1)))
 
-HRESULT FlWin32CommandLineToArgumentsUtf16(_In_ _Null_terminated_ const WCHAR* win32CommandLine, _In_ size_t bufferSize, _Out_writes_bytes_to_(bufferSize, *bufferRequiredAddress) WCHAR** argumentBuffer, _Out_ size_t* bufferRequiredAddress, _Out_ size_t* argumentCountAddress)
+HRESULT FlWin32CommandLineToArgumentsUtf16(_In_opt_z_ const WCHAR* win32CommandLine, _In_ size_t bufferSize, _Out_writes_bytes_to_opt_(bufferSize, *bufferRequiredAddress) _When_(bufferSize != 0, _Pre_notnull_) WCHAR** argumentBuffer, _Out_ size_t* bufferRequiredAddress, _Out_ size_t* argumentCountAddress)
 {
 	size_t win32CommandLength = 0;
 	if (win32CommandLine)
@@ -342,7 +342,7 @@ HRESULT FlWin32CommandLineToArgumentsUtf16(_In_ _Null_terminated_ const WCHAR* w
 	return S_OK;
 }
 
-HRESULT FlWin32CommandLineToArgumentsUtf8(_In_ _Null_terminated_ const WCHAR* win32CommandLine, _In_ size_t bufferSize, _Out_writes_bytes_to_(bufferSize, *bufferRequiredAddress) char** argumentBuffer, _Out_ size_t* bufferRequiredAddress, _Out_ size_t* argumentCountAddress)
+HRESULT FlWin32CommandLineToArgumentsUtf8(_In_opt_z_ const WCHAR* win32CommandLine, _In_ size_t bufferSize, _Out_writes_bytes_to_opt_(bufferSize, *bufferRequiredAddress) _When_(bufferSize != 0, _Pre_notnull_) char** argumentBuffer, _Out_ size_t* bufferRequiredAddress, _Out_ size_t* argumentCountAddress)
 {
 	SYSTEM_INFO systemInfo;
 	memset(&systemInfo, 0, sizeof(SYSTEM_INFO));
@@ -663,7 +663,7 @@ HRESULT FlWin32CommandLineToArgumentsUtf8(_In_ _Null_terminated_ const WCHAR* wi
 	return S_OK;
 }
 
-_Success_(return != NULL) WCHAR** FlCommandLineToArgvW(_In_ _Null_terminated_ const WCHAR* win32CommandLine, _Out_ int* argumentCountAddress)
+_Success_(return != NULL) WCHAR** FlCommandLineToArgvW(_In_opt_z_ const WCHAR* win32CommandLine, _Out_ int* argumentCountAddress)
 {
 	size_t requiredBufferSize = 0;
 	size_t argumentCount = 0;

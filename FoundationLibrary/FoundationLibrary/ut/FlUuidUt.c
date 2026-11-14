@@ -253,12 +253,12 @@ static void FlUuidUtDecodeUtf16(_Inout_ size_t* testCount, _Inout_ size_t* failC
 
 void FlUuidUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlUuidUtNotNil(testCount, failCount);
-	FlUuidUtCreateRandomUnique(testCount, failCount);
-	FlUuidUtEncodeUtf8Length(testCount, failCount);
-	FlUuidUtEncodeUtf8(testCount, failCount);
-	FlUuidUtEncodeUtf16Length(testCount, failCount);
-	FlUuidUtEncodeUtf16(testCount, failCount);
-	FlUuidUtDecodeUtf8(testCount, failCount);
-	FlUuidUtDecodeUtf16(testCount, failCount);
+	FL_UT_RUN_CASE(FlUuidUtNotNil);
+	FL_UT_RUN_CASE(FlUuidUtCreateRandomUnique);
+	FL_UT_RUN_CASE(FlUuidUtEncodeUtf8Length);
+	FL_UT_RUN_CASE(FlUuidUtEncodeUtf8);
+	FL_UT_RUN_CASE(FlUuidUtEncodeUtf16Length);
+	FL_UT_RUN_CASE(FlUuidUtEncodeUtf16);
+	FL_UT_RUN_CASE(FlUuidUtDecodeUtf8);
+	FL_UT_RUN_CASE(FlUuidUtDecodeUtf16);
 }

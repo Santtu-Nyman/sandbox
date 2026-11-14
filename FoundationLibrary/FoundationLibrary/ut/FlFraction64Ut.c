@@ -440,30 +440,30 @@ static void FlFraction64UtDecodeFullPrecisionBoundaryValues(_Inout_ size_t* test
 
 void FlFraction64UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlFraction64UtDecodeEmptyInput(testCount, failCount);
-	FlFraction64UtDecodeDigitZero(testCount, failCount);
-	FlFraction64UtDecodeHalf(testCount, failCount);
-	FlFraction64UtDecodeQuarter(testCount, failCount);
-	FlFraction64UtDecodeEighth(testCount, failCount);
-	FlFraction64UtDecodeSixteenth(testCount, failCount);
-	FlFraction64UtDecodeExtraDigitsPastResolution(testCount, failCount);
-	FlFraction64UtDecodeDeterminism(testCount, failCount);
-	FlFraction64UtDecodeDifferentInputsDifferentOutput(testCount, failCount);
-	FlFraction64UtEncodeZero(testCount, failCount);
-	FlFraction64UtEncodeHalf(testCount, failCount);
-	FlFraction64UtEncodeQuarter(testCount, failCount);
-	FlFraction64UtEncodeEighth(testCount, failCount);
-	FlFraction64UtEncodeSixteenth(testCount, failCount);
-	FlFraction64UtEncodeLengthBounded(testCount, failCount);
-	FlFraction64UtEncodeOutputDigitsValid(testCount, failCount);
-	FlFraction64UtEncodeDeterminism(testCount, failCount);
-	FlFraction64UtEncodePrecisionRoundsUp(testCount, failCount);
-	FlFraction64UtEncodePrecisionTruncates(testCount, failCount);
-	FlFraction64UtEncodeTrailingZeroStripped(testCount, failCount);
-	FlFraction64UtEncodeRoundToZero(testCount, failCount);
-	FlFraction64UtEncodeRoundToOne(testCount, failCount);
-	FlFraction64UtDecodeEncodeRoundTrip(testCount, failCount);
-	FlFraction64UtEncodeDecodeRoundTrip(testCount, failCount);
-	FlFraction64UtDecodeFullPrecisionBoundaryValues(testCount, failCount);
-	FlFraction64UtEncodeFullPrecisionBoundaryValues(testCount, failCount);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeEmptyInput);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeDigitZero);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeHalf);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeQuarter);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeEighth);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeSixteenth);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeExtraDigitsPastResolution);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeDeterminism);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeDifferentInputsDifferentOutput);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeZero);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeHalf);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeQuarter);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeEighth);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeSixteenth);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeLengthBounded);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeOutputDigitsValid);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeDeterminism);
+	FL_UT_RUN_CASE(FlFraction64UtEncodePrecisionRoundsUp);
+	FL_UT_RUN_CASE(FlFraction64UtEncodePrecisionTruncates);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeTrailingZeroStripped);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeRoundToZero);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeRoundToOne);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeEncodeRoundTrip);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeDecodeRoundTrip);
+	FL_UT_RUN_CASE(FlFraction64UtDecodeFullPrecisionBoundaryValues);
+	FL_UT_RUN_CASE(FlFraction64UtEncodeFullPrecisionBoundaryValues);
 }

@@ -251,12 +251,12 @@ static void FlRandomFileNameUtUtf8Uniqueness(_Inout_ size_t* testCount, _Inout_ 
 
 void FlRandomFileNameUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	FlRandomFileNameUtWideReturnValue(testCount, failCount);
-	FlRandomFileNameUtWideLength(testCount, failCount);
-	FlRandomFileNameUtWideValidChars(testCount, failCount);
-	FlRandomFileNameUtWideUniqueness(testCount, failCount);
-	FlRandomFileNameUtUtf8ReturnValue(testCount, failCount);
-	FlRandomFileNameUtUtf8Length(testCount, failCount);
-	FlRandomFileNameUtUtf8ValidChars(testCount, failCount);
-	FlRandomFileNameUtUtf8Uniqueness(testCount, failCount);
+	FL_UT_RUN_CASE(FlRandomFileNameUtWideReturnValue);
+	FL_UT_RUN_CASE(FlRandomFileNameUtWideLength);
+	FL_UT_RUN_CASE(FlRandomFileNameUtWideValidChars);
+	FL_UT_RUN_CASE(FlRandomFileNameUtWideUniqueness);
+	FL_UT_RUN_CASE(FlRandomFileNameUtUtf8ReturnValue);
+	FL_UT_RUN_CASE(FlRandomFileNameUtUtf8Length);
+	FL_UT_RUN_CASE(FlRandomFileNameUtUtf8ValidChars);
+	FL_UT_RUN_CASE(FlRandomFileNameUtUtf8Uniqueness);
 }

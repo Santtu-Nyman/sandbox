@@ -732,42 +732,42 @@ static void FlWin32CommandLineUtUtf8QuotesAndBackslashes(_Inout_ size_t* testCou
 void FlWin32CommandLineUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	// FlWin32CommandLineToArgumentsUtf16
-	FlWin32CommandLineUtUtf16SingleArg(testCount, failCount);
-	FlWin32CommandLineUtUtf16TwoArgs(testCount, failCount);
-	FlWin32CommandLineUtUtf16ThreeArgs(testCount, failCount);
-	FlWin32CommandLineUtUtf16TabSeparator(testCount, failCount);
-	FlWin32CommandLineUtUtf16TrailingSpaces(testCount, failCount);
-	FlWin32CommandLineUtUtf16MultipleSpacesBetween(testCount, failCount);
-	FlWin32CommandLineUtUtf16QuotedWithSpace(testCount, failCount);
-	FlWin32CommandLineUtUtf16EmptyQuotedArg(testCount, failCount);
-	FlWin32CommandLineUtUtf16QuotedAndUnquoted(testCount, failCount);
-	FlWin32CommandLineUtUtf16EscapedQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf16EvenBackslashesBeforeQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf16OddBackslashesBeforeQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf16BackslashBeforeNonQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf16QuotedDoubleQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf16SizeQuery(testCount, failCount);
-	FlWin32CommandLineUtUtf16BufferTooSmall(testCount, failCount);
-	FlWin32CommandLineUtUtf16EmptyCommandLine(testCount, failCount);
-	FlWin32CommandLineUtUtf16QuotesAndBackslashes(testCount, failCount);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16SingleArg);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16TwoArgs);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16ThreeArgs);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16TabSeparator);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16TrailingSpaces);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16MultipleSpacesBetween);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16QuotedWithSpace);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16EmptyQuotedArg);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16QuotedAndUnquoted);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16EscapedQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16EvenBackslashesBeforeQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16OddBackslashesBeforeQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16BackslashBeforeNonQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16QuotedDoubleQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16SizeQuery);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16BufferTooSmall);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16EmptyCommandLine);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf16QuotesAndBackslashes);
 
 	// FlWin32CommandLineToArgumentsUtf8
-	FlWin32CommandLineUtUtf8SingleArg(testCount, failCount);
-	FlWin32CommandLineUtUtf8TwoArgs(testCount, failCount);
-	FlWin32CommandLineUtUtf8ThreeArgs(testCount, failCount);
-	FlWin32CommandLineUtUtf8TabSeparator(testCount, failCount);
-	FlWin32CommandLineUtUtf8TrailingSpaces(testCount, failCount);
-	FlWin32CommandLineUtUtf8MultipleSpacesBetween(testCount, failCount);
-	FlWin32CommandLineUtUtf8QuotedWithSpace(testCount, failCount);
-	FlWin32CommandLineUtUtf8EmptyQuotedArg(testCount, failCount);
-	FlWin32CommandLineUtUtf8QuotedAndUnquoted(testCount, failCount);
-	FlWin32CommandLineUtUtf8EscapedQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf8EvenBackslashesBeforeQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf8OddBackslashesBeforeQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf8BackslashBeforeNonQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf8QuotedDoubleQuote(testCount, failCount);
-	FlWin32CommandLineUtUtf8SizeQuery(testCount, failCount);
-	FlWin32CommandLineUtUtf8BufferTooSmall(testCount, failCount);
-	FlWin32CommandLineUtUtf8EmptyCommandLine(testCount, failCount);
-	FlWin32CommandLineUtUtf8QuotesAndBackslashes(testCount, failCount);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8SingleArg);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8TwoArgs);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8ThreeArgs);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8TabSeparator);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8TrailingSpaces);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8MultipleSpacesBetween);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8QuotedWithSpace);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8EmptyQuotedArg);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8QuotedAndUnquoted);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8EscapedQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8EvenBackslashesBeforeQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8OddBackslashesBeforeQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8BackslashBeforeNonQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8QuotedDoubleQuote);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8SizeQuery);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8BufferTooSmall);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8EmptyCommandLine);
+	FL_UT_RUN_CASE(FlWin32CommandLineUtUtf8QuotesAndBackslashes);
 }

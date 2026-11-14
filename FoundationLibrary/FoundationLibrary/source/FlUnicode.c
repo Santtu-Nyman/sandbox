@@ -52,7 +52,7 @@ extern "C" {
 #define FL_UNREACHABLE() do {} while (0)
 #endif
 
-size_t FlConvertUtf8ToUtf16(_In_ size_t utf8Length, _In_reads_(utf8Length) const char* utf8Data, _In_ size_t utf16BufferLength, _Out_writes_to_(utf16BufferLength,return) WCHAR* utf16Buffer)
+_Success_(return <= utf16BufferLength) size_t FlConvertUtf8ToUtf16(_In_ size_t utf8Length, _In_reads_(utf8Length) const char* utf8Data, _In_ size_t utf16BufferLength, _Out_writes_to_opt_(utf16BufferLength, return) _When_(utf16BufferLength != 0, _Pre_notnull_) WCHAR* utf16Buffer)
 {
 	// WARNING BE VERY CAREFUL WHEN MODIFYING THIS PROCEDURE! IT IS EXTREMELY FINICKY AND IT HAS BEEN WELL TESTED
 	const uint8_t* utf8 = (const uint8_t*)utf8Data;
@@ -156,7 +156,7 @@ size_t FlConvertUtf8ToUtf16(_In_ size_t utf8Length, _In_reads_(utf8Length) const
 	return utf16Length;
 }
 
-size_t FlConvertUtf16ToUtf8(_In_ size_t utf16Length, _In_reads_(utf16Length) const WCHAR* utf16Data, _In_ size_t utf8BufferLength, _Out_writes_to_(utf8BufferLength,return) char* utf8Buffer)
+_Success_(return <= utf8BufferLength) size_t FlConvertUtf16ToUtf8(_In_ size_t utf16Length, _In_reads_(utf16Length) const WCHAR* utf16Data, _In_ size_t utf8BufferLength, _Out_writes_to_opt_(utf8BufferLength, return) _When_(utf8BufferLength != 0, _Pre_notnull_) char* utf8Buffer)
 {
 	// WARNING BE VERY CAREFUL WHEN MODIFYING THIS PROCEDURE! IT IS EXTREMELY FINICKY AND IT HAS BEEN WELL TESTED
 	const uint16_t* utf16 = (const uint16_t*)utf16Data;
@@ -239,7 +239,7 @@ size_t FlConvertUtf16ToUtf8(_In_ size_t utf16Length, _In_reads_(utf16Length) con
 	return utf8Length;
 }
 
-size_t FlConvertUtf8ToUtf32(_In_ size_t utf8Length, _In_reads_(utf8Length) const char* utf8Data, _In_ size_t utf32BufferLength, _Out_writes_to_(utf32BufferLength, return) int* utf32Buffer)
+_Success_(return <= utf32BufferLength) size_t FlConvertUtf8ToUtf32(_In_ size_t utf8Length, _In_reads_(utf8Length) const char* utf8Data, _In_ size_t utf32BufferLength, _Out_writes_to_opt_(utf32BufferLength, return) _When_(utf32BufferLength != 0, _Pre_notnull_) int* utf32Buffer)
 {
 	const uint8_t* utf8 = (const uint8_t*)utf8Data;
 	uint32_t* utf32 = (uint32_t*)utf32Buffer;
@@ -327,7 +327,7 @@ size_t FlConvertUtf8ToUtf32(_In_ size_t utf8Length, _In_reads_(utf8Length) const
 	return utf32Length;
 }
 
-size_t FlConvertUtf32ToUtf8(_In_ size_t utf32Length, _In_reads_(utf32Length) const int* utf32Data, _In_ size_t utf8BufferLength, _Out_writes_to_(utf8BufferLength, return) char* utf8Buffer)
+_Success_(return <= utf8BufferLength) size_t FlConvertUtf32ToUtf8(_In_ size_t utf32Length, _In_reads_(utf32Length) const int* utf32Data, _In_ size_t utf8BufferLength, _Out_writes_to_opt_(utf8BufferLength, return) _When_(utf8BufferLength != 0, _Pre_notnull_) char* utf8Buffer)
 {
 	const uint32_t* utf32 = (const uint32_t*)utf32Data;
 	uint8_t* utf8 = (uint8_t*)utf8Buffer;
@@ -387,7 +387,7 @@ size_t FlConvertUtf32ToUtf8(_In_ size_t utf32Length, _In_reads_(utf32Length) con
 	return utf8Length;
 }
 
-size_t FlConvertUtf32ToUtf16(_In_ size_t utf32Length, _In_reads_(utf32Length) const int* utf32Data, _In_ size_t utf16BufferLength, _Out_writes_to_(utf16BufferLength, return) WCHAR* utf16Buffer)
+_Success_(return <= utf16BufferLength) size_t FlConvertUtf32ToUtf16(_In_ size_t utf32Length, _In_reads_(utf32Length) const int* utf32Data, _In_ size_t utf16BufferLength, _Out_writes_to_opt_(utf16BufferLength, return) _When_(utf16BufferLength != 0, _Pre_notnull_) WCHAR* utf16Buffer)
 {
 	const uint32_t* utf32 = (const uint32_t*)utf32Data;
 	uint16_t* utf16 = (uint16_t*)utf16Buffer;
@@ -424,7 +424,7 @@ size_t FlConvertUtf32ToUtf16(_In_ size_t utf32Length, _In_reads_(utf32Length) co
 	return utf16Length;
 }
 
-size_t FlConvertUtf16ToUtf32(_In_ size_t utf16Length, _In_reads_(utf16Length) const WCHAR * utf16Data, _In_ size_t utf32BufferLength, _Out_writes_to_(utf32BufferLength, return) int* utf32Buffer)
+_Success_(return <= utf32BufferLength) size_t FlConvertUtf16ToUtf32(_In_ size_t utf16Length, _In_reads_(utf16Length) const WCHAR * utf16Data, _In_ size_t utf32BufferLength, _Out_writes_to_opt_(utf32BufferLength, return) _When_(utf32BufferLength != 0, _Pre_notnull_) int* utf32Buffer)
 {
 	const uint16_t* utf16 = (const uint16_t*)utf16Data;
 	uint32_t* utf32 = (uint32_t*)utf32Buffer;
@@ -925,7 +925,7 @@ int FlCodepointToLowerCase(_In_ int codepoint)
 	return codepoint;
 }
 
-int FlCompareStringOrdinalUtf8(_In_NLS_string_(string1Length) const char* string1, _In_ size_t string1Length, _In_NLS_string_(string2Length) const char* string2, _In_ size_t string2Length, _In_ BOOL ignoreCase)
+int FlCompareStringOrdinalUtf8(_When_(string1Length == (size_t)-1, _In_z_) _When_(string1Length != (size_t)-1, _In_reads_(string1Length)) const char* string1, _In_ size_t string1Length, _When_(string2Length == (size_t)-1, _In_z_) _When_(string2Length != (size_t)-1, _In_reads_(string2Length)) const char* string2, _In_ size_t string2Length, _In_ BOOL ignoreCase)
 {
 	const uint8_t* string1Utf8 = (const uint8_t*)string1;
 	const uint8_t* string2Utf8 = (const uint8_t*)string2;
@@ -1162,7 +1162,7 @@ int FlCompareStringOrdinalUtf8(_In_NLS_string_(string1Length) const char* string
 	}
 }
 
-int FlCompareStringOrdinalUtf16(_In_NLS_string_(string1Length) const WCHAR* string1, _In_ size_t string1Length, _In_NLS_string_(string2Length) const WCHAR* string2, _In_ size_t string2Length, _In_ BOOL ignoreCase)
+int FlCompareStringOrdinalUtf16(_When_(string1Length == (size_t)-1, _In_z_) _When_(string1Length != (size_t)-1, _In_reads_(string1Length)) const WCHAR* string1, _In_ size_t string1Length, _When_(string2Length == (size_t)-1, _In_z_) _When_(string2Length != (size_t)-1, _In_reads_(string2Length)) const WCHAR* string2, _In_ size_t string2Length, _In_ BOOL ignoreCase)
 {
 	const uint16_t* string1Utf16 = (const uint16_t*)string1;
 	const uint16_t* string2Utf16 = (const uint16_t*)string2;
@@ -1296,7 +1296,7 @@ int FlCompareStringOrdinalUtf16(_In_NLS_string_(string1Length) const WCHAR* stri
 	}
 }
 
-int FlCompareStringOrdinalUtf32(_In_NLS_string_(string1Length) const int* string1, _In_ size_t string1Length, _In_NLS_string_(string2Length) const int* string2, _In_ size_t string2Length, _In_ BOOL ignoreCase)
+int FlCompareStringOrdinalUtf32(_When_(string1Length == (size_t)-1, _In_z_) _When_(string1Length != (size_t)-1, _In_reads_(string1Length)) const int* string1, _In_ size_t string1Length, _When_(string2Length == (size_t)-1, _In_z_) _When_(string2Length != (size_t)-1, _In_reads_(string2Length)) const int* string2, _In_ size_t string2Length, _In_ BOOL ignoreCase)
 {
 	const uint32_t* string1Utf32 = (const uint32_t*)string1;
 	const uint32_t* string2Utf32 = (const uint32_t*)string2;
