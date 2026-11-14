@@ -61,7 +61,7 @@ static int FlVirtualHeapUtIsAligned(const void* ptr)
 static void FlVirtualHeapUtCreateAndValidate(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	HRESULT result = FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	HRESULT result = FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	FL_UT_CHECK(SUCCEEDED(result), "FlVirtualHeapUtCreateAndValidate: create succeeded");
 	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtCreateAndValidate: heap non-null");
 	if (heap)
@@ -83,7 +83,7 @@ static void FlVirtualHeapUtCreateAndValidate(_Inout_ size_t* testCount, _Inout_ 
 static void FlVirtualHeapUtCreateDefault(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	HRESULT result = FlVirtualHeapCreate(&heap, 0);
+	HRESULT result = FlVirtualHeapCreate(&heap, 0, 0);
 	FL_UT_CHECK(SUCCEEDED(result), "FlVirtualHeapUtCreateDefault: create succeeded");
 	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtCreateDefault: heap non-null");
 	if (heap)
@@ -99,7 +99,7 @@ static void FlVirtualHeapUtCreateDefault(_Inout_ size_t* testCount, _Inout_ size
 static void FlVirtualHeapUtCreateOversizedFails(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = (FLVirtualHeap*)(uintptr_t)0xDEADBEEF;
-	HRESULT result = FlVirtualHeapCreate(&heap, SIZE_MAX);
+	HRESULT result = FlVirtualHeapCreate(&heap, SIZE_MAX, 0);
 	FL_UT_CHECK(result == E_OUTOFMEMORY, "FlVirtualHeapUtCreateOversizedFails: create fails with E_OUTOFMEMORY");
 	FL_UT_CHECK(heap == NULL, "FlVirtualHeapUtCreateOversizedFails: heap set to NULL on failure");
 }
@@ -109,7 +109,7 @@ static void FlVirtualHeapUtCreateOversizedFails(_Inout_ size_t* testCount, _Inou
 static void FlVirtualHeapUtCreateTinySizeClamps(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	HRESULT result = FlVirtualHeapCreate(&heap, 1);
+	HRESULT result = FlVirtualHeapCreate(&heap, 1, 0);
 	FL_UT_CHECK(SUCCEEDED(result), "FlVirtualHeapUtCreateTinySizeClamps: create succeeded");
 	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtCreateTinySizeClamps: heap non-null");
 	if (heap)
@@ -133,7 +133,7 @@ static void FlVirtualHeapUtCreateTinySizeClamps(_Inout_ size_t* testCount, _Inou
 static void FlVirtualHeapUtAllocateZero(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -147,7 +147,7 @@ static void FlVirtualHeapUtAllocateZero(_Inout_ size_t* testCount, _Inout_ size_
 static void FlVirtualHeapUtAllocateAlignment(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -172,7 +172,7 @@ static void FlVirtualHeapUtAllocateAlignment(_Inout_ size_t* testCount, _Inout_ 
 static void FlVirtualHeapUtAllocateWritable(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -208,7 +208,7 @@ static void FlVirtualHeapUtAllocateWritable(_Inout_ size_t* testCount, _Inout_ s
 static void FlVirtualHeapUtFreeNull(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -222,7 +222,7 @@ static void FlVirtualHeapUtFreeNull(_Inout_ size_t* testCount, _Inout_ size_t* f
 static void FlVirtualHeapUtFirstFitReuse(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -250,7 +250,7 @@ static void FlVirtualHeapUtFirstFitReuse(_Inout_ size_t* testCount, _Inout_ size
 static void FlVirtualHeapUtCoalesceForward(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -280,7 +280,7 @@ static void FlVirtualHeapUtCoalesceForward(_Inout_ size_t* testCount, _Inout_ si
 static void FlVirtualHeapUtCoalesceBackward(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -311,7 +311,7 @@ static void FlVirtualHeapUtCoalesceBackward(_Inout_ size_t* testCount, _Inout_ s
 static void FlVirtualHeapUtCoalesceBoth(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -348,7 +348,7 @@ static void FlVirtualHeapUtCoalesceBoth(_Inout_ size_t* testCount, _Inout_ size_
 static void FlVirtualHeapUtDataIsolationAfterFree(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -411,7 +411,7 @@ static void FlVirtualHeapUtDataIsolationAfterFree(_Inout_ size_t* testCount, _In
 static void FlVirtualHeapUtReallocFromNull(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -430,7 +430,7 @@ static void FlVirtualHeapUtReallocFromNull(_Inout_ size_t* testCount, _Inout_ si
 static void FlVirtualHeapUtReallocToZero(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -447,7 +447,7 @@ static void FlVirtualHeapUtReallocToZero(_Inout_ size_t* testCount, _Inout_ size
 static void FlVirtualHeapUtReallocGrowPreservesData(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -489,7 +489,7 @@ static void FlVirtualHeapUtReallocGrowPreservesData(_Inout_ size_t* testCount, _
 static void FlVirtualHeapUtReallocShrinkPreservesData(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -534,7 +534,7 @@ static void FlVirtualHeapUtReallocShrinkPreservesData(_Inout_ size_t* testCount,
 static void FlVirtualHeapUtReallocGrowForcedMove(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -582,7 +582,7 @@ static void FlVirtualHeapUtReallocGrowForcedMove(_Inout_ size_t* testCount, _Ino
 static void FlVirtualHeapUtReallocGrowInPlace(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -628,7 +628,7 @@ static void FlVirtualHeapUtReallocGrowInPlace(_Inout_ size_t* testCount, _Inout_
 static void FlVirtualHeapUtReallocSizeOverflow(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -678,7 +678,7 @@ static void FlVirtualHeapUtReallocSizeOverflow(_Inout_ size_t* testCount, _Inout
 static void FlVirtualHeapUtReallocGrowFailsLeavesOriginalIntact(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -740,7 +740,7 @@ static void FlVirtualHeapUtNoOverlap(_Inout_ size_t* testCount, _Inout_ size_t* 
 {
 	static const size_t sizes[] = { 16, 64, 32, 128, 8, 256, 48, 96 };
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -790,7 +790,7 @@ static void FlVirtualHeapUtNoOverlap(_Inout_ size_t* testCount, _Inout_ size_t* 
 static void FlVirtualHeapUtAllocateAfterFailure(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -821,7 +821,7 @@ static void FlVirtualHeapUtFragmentAndCoalesce(_Inout_ size_t* testCount, _Inout
 {
 #define FL_VIRTUAL_HEAP_UT_BLOCK_COUNT 16
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -873,7 +873,7 @@ static void FlVirtualHeapUtFragmentAndCoalesce(_Inout_ size_t* testCount, _Inout
 static void FlVirtualHeapUtAllocateFreeLoop(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -910,7 +910,7 @@ static void FlVirtualHeapUtMixedSizeFragmentation(_Inout_ size_t* testCount, _In
 	static const int freeOrderOdd[] = { 4, 5, 6, 9, 0, 3, 1, 7, 2, 8 };
 
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -970,7 +970,7 @@ static void FlVirtualHeapUtMixedSizeFragmentation(_Inout_ size_t* testCount, _In
 static void FlVirtualHeapUtUnorderedFree(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1010,7 +1010,7 @@ static void FlVirtualHeapUtUnorderedFree(_Inout_ size_t* testCount, _Inout_ size
 static void FlVirtualHeapUtFirstFitAfterFullFree(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1055,7 +1055,7 @@ static void FlVirtualHeapUtFirstFitAfterFullFree(_Inout_ size_t* testCount, _Ino
 static void FlVirtualHeapUtReallocShrinkSplit(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1100,7 +1100,7 @@ static void FlVirtualHeapUtReallocShrinkSplit(_Inout_ size_t* testCount, _Inout_
 static void FlVirtualHeapUtReallocShrinkNoSplit(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1145,7 +1145,7 @@ static void FlVirtualHeapUtReallocShrinkNoSplit(_Inout_ size_t* testCount, _Inou
 static void FlVirtualHeapUtAllocateSizeOverflow(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1197,7 +1197,7 @@ typedef struct FLVirtualHeapUtShadow
 static void FlVirtualHeapUtFuzz(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1382,7 +1382,7 @@ static void FlVirtualHeapUtFuzz(_Inout_ size_t* testCount, _Inout_ size_t* failC
 static void FlVirtualHeapUtRootDeletionSmallTrees(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1446,7 +1446,7 @@ static void FlVirtualHeapUtInsertOnlyStress(_Inout_ size_t* testCount, _Inout_ s
 {
 #define FL_VIRTUAL_HEAP_UT_INSERT_ONLY_COUNT 200
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1493,7 +1493,7 @@ static void FlVirtualHeapUtInsertOnlyStress(_Inout_ size_t* testCount, _Inout_ s
 static void FlVirtualHeapUtLargeFuzz(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1654,7 +1654,7 @@ static void FlVirtualHeapUtLargeFuzz(_Inout_ size_t* testCount, _Inout_ size_t* 
 static void FlVirtualHeapUtAlmostFull(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1699,7 +1699,7 @@ static void FlVirtualHeapUtAlmostFull(_Inout_ size_t* testCount, _Inout_ size_t*
 static void FlVirtualHeapUtExactlyFull(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1724,7 +1724,7 @@ static void FlVirtualHeapUtExactlyFull(_Inout_ size_t* testCount, _Inout_ size_t
 static void FlVirtualHeapUtAllocatePastFull(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1780,7 +1780,7 @@ static void FlVirtualHeapUtAllocatePastFull(_Inout_ size_t* testCount, _Inout_ s
 static void FlVirtualHeapUtCommittedSizeStartsSmall(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1797,7 +1797,7 @@ static void FlVirtualHeapUtCommittedSizeStartsSmall(_Inout_ size_t* testCount, _
 static void FlVirtualHeapUtCommittedSizeGrows(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1830,7 +1830,7 @@ static void FlVirtualHeapUtCommittedSizeGrows(_Inout_ size_t* testCount, _Inout_
 static void FlVirtualHeapUtCommittedSizeShrinksAfterFree(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1864,7 +1864,7 @@ static void FlVirtualHeapUtCommittedSizeShrinksAfterFree(_Inout_ size_t* testCou
 static void FlVirtualHeapUtReallocGrowTriggersCommit(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1913,7 +1913,7 @@ static void FlVirtualHeapUtReallocGrowTriggersCommit(_Inout_ size_t* testCount, 
 static void FlVirtualHeapUtBoundaryAllocFreeChurn(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_LARGE_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -1954,7 +1954,7 @@ static void FlVirtualHeapUtBoundaryAllocFreeChurn(_Inout_ size_t* testCount, _In
 static void FlVirtualHeapUtMultiPageCommitAllocation(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_MULTI_PAGE_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_MULTI_PAGE_HEAP_SIZE, 0);
 	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtMultiPageCommitAllocation: create succeeded");
 	if (!heap)
 	{
@@ -2005,7 +2005,7 @@ typedef struct FlVirtualHeapUtSlowFillNode
 static void FlVirtualHeapUtSlowHeapFill(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SLOW_FILL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SLOW_FILL_HEAP_SIZE, 0);
 	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtSlowHeapFill: create succeeded");
 	if (!heap)
 	{
@@ -2155,7 +2155,7 @@ static int FlVirtualHeapUtCheckColorBitInvariants(_In_ const FLVirtualHeap* heap
 static void FlVirtualHeapUtColorBitInvariants(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -2232,7 +2232,7 @@ static void FlVirtualHeapUtCoalesceEveryTreePosition(_Inout_ size_t* testCount, 
 	for (int pattern = 0; pattern < 3; pattern++)
 	{
 		FLVirtualHeap* heap = NULL;
-		FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+		FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 		if (!heap)
 		{
 			return;
@@ -2313,7 +2313,7 @@ static void FlVirtualHeapUtCoalesceEveryTreePosition(_Inout_ size_t* testCount, 
 static void FlVirtualHeapUtCoalesceRepublishesSubtreeMax(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -2389,7 +2389,7 @@ static void FlVirtualHeapUtCoalesceRepublishesSubtreeMax(_Inout_ size_t* testCou
 static void FlVirtualHeapUtReallocGrowMinimumStepIntoFreeBlock(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FLVirtualHeap* heap = NULL;
-	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE);
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
 	if (!heap)
 	{
 		return;
@@ -2469,6 +2469,1053 @@ static void FlVirtualHeapUtReallocGrowMinimumStepIntoFreeBlock(_Inout_ size_t* t
 #undef FL_VIRTUAL_HEAP_UT_SIZE_BITS_MASK
 
 // ---------------------------------------------------------------------------
+// Permanent commit
+// ---------------------------------------------------------------------------
+//
+// These tests read heap->regionPermanentCommitSize in addition to the members
+// the commit / decommit tests read. All sizes are expressed in units of the
+// allocation granularity (the internal page size of the heap), which is read
+// from a probe heap, so the tests do not depend on the page size of the
+// machine they run on.
+
+// Heap size and permanent commit size, in allocation-granularity units, used
+// by the tests that need a heap with room both inside and above the permanent
+// commit.
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS    ((size_t)8)
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS  ((size_t)3)
+
+// Must match the constants documented in FlVirtualHeap.c.
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_HEADER_SIZE   ((size_t)8)
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_EPILOGUE_SIZE ((size_t)8)
+
+// Returns the allocation granularity the heap implementation uses on this
+// machine, or zero if a probe heap can not be created.
+static size_t FlVirtualHeapUtPermanentGetGranularity(void)
+{
+	FLVirtualHeap* heap = NULL;
+	size_t allocationGranularity = 0;
+	if (SUCCEEDED(FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0)) && heap)
+	{
+		allocationGranularity = heap->allocationGranularity;
+		FlVirtualHeapDelete(heap);
+	}
+	return allocationGranularity;
+}
+
+// Returns non-zero when the permanent commit of the heap has the expected size
+// and the committed size is a whole number of allocation-granularity units
+// between the permanent commit and the reservation.
+static int FlVirtualHeapUtPermanentInvariantsHold(_In_ const FLVirtualHeap* heap, size_t expectedPermanentCommitSize)
+{
+	return heap->regionPermanentCommitSize == expectedPermanentCommitSize &&
+		heap->regionCommittedSize >= expectedPermanentCommitSize &&
+		heap->regionCommittedSize <= heap->regionReservedSize &&
+		(heap->regionCommittedSize % heap->allocationGranularity) == 0;
+}
+
+static int FlVirtualHeapUtPermanentIsFilled(_In_reads_bytes_(size) const uint8_t* data, size_t size, uint8_t fillByte)
+{
+	for (size_t i = 0; i < size; i++)
+	{
+		if (data[i] != fillByte)
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+// A zero permanent commit size leaves the heap as it was before the parameter
+// existed: one allocation-granularity unit committed at create, and the usual
+// one unit of headroom, not more, left committed after everything is freed.
+static void FlVirtualHeapUtPermanentCommitZeroIsDefault(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitZeroIsDefault: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, heapSize, 0);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitZeroIsDefault: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitZeroIsDefault: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+
+	FL_UT_CHECK(heap->regionReservedSize == heapSize, "FlVirtualHeapUtPermanentCommitZeroIsDefault: reserved size is the requested size");
+	FL_UT_CHECK(heap->regionCommittedSize == allocationGranularity, "FlVirtualHeapUtPermanentCommitZeroIsDefault: one unit committed at create");
+	FL_UT_CHECK(heap->regionPermanentCommitSize == allocationGranularity, "FlVirtualHeapUtPermanentCommitZeroIsDefault: permanent commit is the minimum initial commit");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitZeroIsDefault: validate after create");
+
+	size_t bigPayload = (FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS - 3) * allocationGranularity;
+	void* allocation = FlVirtualHeapAllocate(heap, bigPayload);
+	FL_UT_CHECK(allocation != NULL, "FlVirtualHeapUtPermanentCommitZeroIsDefault: large alloc succeeds");
+	FL_UT_CHECK(heap->regionCommittedSize > bigPayload, "FlVirtualHeapUtPermanentCommitZeroIsDefault: committed size grew");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitZeroIsDefault: validate after large alloc");
+	if (allocation)
+	{
+		FlVirtualHeapFree(heap, allocation);
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == 2 * allocationGranularity,
+		"FlVirtualHeapUtPermanentCommitZeroIsDefault: only the minimum plus one unit of headroom stays committed after free");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, allocationGranularity), "FlVirtualHeapUtPermanentCommitZeroIsDefault: invariants after free");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitZeroIsDefault: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// The permanent commit size is rounded up to the allocation granularity: a
+// value just above a multiple commits one more whole unit, and an exact
+// multiple is left as it is.
+static void FlVirtualHeapUtPermanentCommitRoundsUp(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitRoundsUp: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+
+	const struct
+	{
+		size_t permanentCommitSize;
+		size_t expectedCommittedSize;
+	} cases[] =
+	{
+		{ 1, allocationGranularity },
+		{ allocationGranularity - 1, allocationGranularity },
+		{ allocationGranularity, allocationGranularity },
+		{ allocationGranularity + 1, 2 * allocationGranularity },
+		{ 3 * allocationGranularity - 1, 3 * allocationGranularity },
+		{ 3 * allocationGranularity, 3 * allocationGranularity },
+		{ heapSize - allocationGranularity + 1, heapSize },
+	};
+
+	for (size_t n = sizeof(cases) / sizeof(cases[0]), i = 0; i < n; i++)
+	{
+		FLVirtualHeap* heap = NULL;
+		HRESULT result = FlVirtualHeapCreate(&heap, heapSize, cases[i].permanentCommitSize);
+		FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitRoundsUp: create succeeded");
+		FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitRoundsUp: heap non-null");
+		if (heap)
+		{
+			FL_UT_CHECK(heap->regionReservedSize == heapSize, "FlVirtualHeapUtPermanentCommitRoundsUp: reserved size is the requested size");
+			FL_UT_CHECK(heap->regionCommittedSize == cases[i].expectedCommittedSize, "FlVirtualHeapUtPermanentCommitRoundsUp: committed size is the rounded permanent commit size");
+			FL_UT_CHECK(heap->regionPermanentCommitSize == cases[i].expectedCommittedSize, "FlVirtualHeapUtPermanentCommitRoundsUp: permanent commit size is rounded up");
+			FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitRoundsUp: validate");
+			FlVirtualHeapDelete(heap);
+		}
+	}
+}
+
+// The permanent commit size may equal the heap size. The whole heap is then
+// committed from the start, can be filled to the last byte without any further
+// commit, and stays fully committed after everything is freed.
+static void FlVirtualHeapUtPermanentCommitEqualsHeapSize(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, heapSize, heapSize);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+
+	FL_UT_CHECK(heap->regionReservedSize == heapSize, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: reserved size is the requested size");
+	FL_UT_CHECK(heap->regionCommittedSize == heapSize, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: whole heap committed at create");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, heapSize), "FlVirtualHeapUtPermanentCommitEqualsHeapSize: invariants after create");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitEqualsHeapSize: validate after create");
+
+	// need(fullPayload) is every usable byte of the heap, so the heap is exactly
+	// full after this allocation.
+	size_t usable = heap->regionReservedSize - sizeof(FLVirtualHeap) - FL_VIRTUAL_HEAP_UT_PERMANENT_EPILOGUE_SIZE;
+	size_t fullPayload = usable - FL_VIRTUAL_HEAP_UT_PERMANENT_HEADER_SIZE;
+	uint8_t* fullAllocation = (uint8_t*)FlVirtualHeapAllocate(heap, fullPayload);
+	FL_UT_CHECK(fullAllocation != NULL, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: exactly full alloc succeeds");
+	FL_UT_CHECK(heap->regionCommittedSize == heapSize, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: committed size unchanged while full");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitEqualsHeapSize: validate while full");
+	if (fullAllocation)
+	{
+		memset(fullAllocation, 0x5A, fullPayload);
+		FL_UT_CHECK(fullAllocation[0] == 0x5A && fullAllocation[fullPayload - 1] == 0x5A,
+			"FlVirtualHeapUtPermanentCommitEqualsHeapSize: whole heap is writable");
+
+		void* overflowAllocation = FlVirtualHeapAllocate(heap, 1);
+		FL_UT_CHECK(overflowAllocation == NULL, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: alloc past full returns NULL");
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitEqualsHeapSize: validate after failed alloc");
+
+		FlVirtualHeapFree(heap, fullAllocation);
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == heapSize, "FlVirtualHeapUtPermanentCommitEqualsHeapSize: whole heap still committed after free");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, heapSize), "FlVirtualHeapUtPermanentCommitEqualsHeapSize: invariants after free");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitEqualsHeapSize: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// With a non-zero heap size, a permanent commit size that is larger than the
+// heap size after both are rounded up to the allocation granularity must fail
+// with E_INVALIDARG and write NULL through the output parameter. A permanent
+// commit size that only exceeds the heap size before rounding is accepted,
+// because both round to the same size.
+static void FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+
+	const struct
+	{
+		size_t size;
+		size_t permanentCommitSize;
+	} rejectedCases[] =
+	{
+		{ heapSize, heapSize + 1 },
+		{ heapSize, heapSize + allocationGranularity },
+		{ heapSize, SIZE_MAX },
+		{ heapSize - 1, heapSize + 1 },
+		{ allocationGranularity, allocationGranularity + 1 },
+		{ 1, allocationGranularity + 1 },
+		{ 1, SIZE_MAX },
+	};
+	for (size_t n = sizeof(rejectedCases) / sizeof(rejectedCases[0]), i = 0; i < n; i++)
+	{
+		FLVirtualHeap* heap = (FLVirtualHeap*)(uintptr_t)0xDEADBEEF;
+		HRESULT result = FlVirtualHeapCreate(&heap, rejectedCases[i].size, rejectedCases[i].permanentCommitSize);
+		FL_UT_CHECK(result == E_INVALIDARG, "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: create fails with E_INVALIDARG");
+		FL_UT_CHECK(heap == NULL, "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: heap set to NULL on failure");
+		if (SUCCEEDED(result) && heap)
+		{
+			FlVirtualHeapDelete(heap);
+		}
+	}
+
+	const struct
+	{
+		size_t size;
+		size_t permanentCommitSize;
+		size_t expectedSize;
+	} acceptedCases[] =
+	{
+		{ 1, 2, allocationGranularity },
+		{ 1, allocationGranularity, allocationGranularity },
+		{ heapSize - 1, heapSize, heapSize },
+		{ heapSize - allocationGranularity + 1, heapSize - allocationGranularity + 2, heapSize },
+	};
+	for (size_t n = sizeof(acceptedCases) / sizeof(acceptedCases[0]), i = 0; i < n; i++)
+	{
+		FLVirtualHeap* heap = NULL;
+		HRESULT result = FlVirtualHeapCreate(&heap, acceptedCases[i].size, acceptedCases[i].permanentCommitSize);
+		FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: sizes that round to the same size are accepted");
+		FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: heap non-null");
+		if (heap)
+		{
+			FL_UT_CHECK(heap->regionReservedSize == acceptedCases[i].expectedSize, "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: reserved size is the rounded heap size");
+			FL_UT_CHECK(heap->regionCommittedSize == acceptedCases[i].expectedSize, "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: whole heap committed");
+			FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, acceptedCases[i].expectedSize), "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: invariants");
+			FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails: validate");
+			FlVirtualHeapDelete(heap);
+		}
+	}
+}
+
+// Sizes that can not be rounded up to the allocation granularity without
+// overflow, or that are far beyond the address space, must fail with
+// E_OUTOFMEMORY and write NULL through the output parameter. This covers the
+// largest size that can still be rounded, where the request reaches the
+// reservation and fails there, and the first size that can not be rounded.
+static void FlVirtualHeapUtPermanentCommitOverflowFails(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitOverflowFails: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t maximumRoundableSize = SIZE_MAX - (allocationGranularity - 1);
+
+	const struct
+	{
+		size_t size;
+		size_t permanentCommitSize;
+	} cases[] =
+	{
+		{ 0, SIZE_MAX },
+		{ 0, maximumRoundableSize + 1 },
+		{ 0, maximumRoundableSize },
+		{ SIZE_MAX, SIZE_MAX },
+		{ SIZE_MAX, 1 },
+		{ maximumRoundableSize, maximumRoundableSize },
+	};
+	for (size_t n = sizeof(cases) / sizeof(cases[0]), i = 0; i < n; i++)
+	{
+		FLVirtualHeap* heap = (FLVirtualHeap*)(uintptr_t)0xDEADBEEF;
+		HRESULT result = FlVirtualHeapCreate(&heap, cases[i].size, cases[i].permanentCommitSize);
+		FL_UT_CHECK(result == E_OUTOFMEMORY, "FlVirtualHeapUtPermanentCommitOverflowFails: create fails with E_OUTOFMEMORY");
+		FL_UT_CHECK(heap == NULL, "FlVirtualHeapUtPermanentCommitOverflowFails: heap set to NULL on failure");
+		if (SUCCEEDED(result) && heap)
+		{
+			FlVirtualHeapDelete(heap);
+		}
+	}
+}
+
+// With a zero heap size the heuristic heap size is used, and a permanent
+// commit size that fits inside it does not change the heap size.
+static void FlVirtualHeapUtPermanentCommitWithHeuristicSize(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* defaultHeap = NULL;
+	HRESULT defaultResult = FlVirtualHeapCreate(&defaultHeap, 0, 0);
+	FL_UT_CHECK(defaultResult == S_OK, "FlVirtualHeapUtPermanentCommitWithHeuristicSize: default create succeeded");
+	FL_UT_CHECK(defaultHeap != NULL, "FlVirtualHeapUtPermanentCommitWithHeuristicSize: default heap non-null");
+	if (!defaultHeap)
+	{
+		return;
+	}
+	size_t allocationGranularity = defaultHeap->allocationGranularity;
+	size_t heuristicSize = defaultHeap->regionReservedSize;
+	FlVirtualHeapDelete(defaultHeap);
+
+	size_t permanentCommitSize = FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS * allocationGranularity;
+	size_t expectedReservedSize = heuristicSize > permanentCommitSize ? heuristicSize : permanentCommitSize;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, 0, permanentCommitSize);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitWithHeuristicSize: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitWithHeuristicSize: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+
+	FL_UT_CHECK(heap->regionReservedSize == expectedReservedSize, "FlVirtualHeapUtPermanentCommitWithHeuristicSize: reserved size is the heuristic size");
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitWithHeuristicSize: permanent commit committed at create");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitWithHeuristicSize: invariants");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitWithHeuristicSize: validate after create");
+
+	void* allocation = FlVirtualHeapAllocate(heap, allocationGranularity);
+	FL_UT_CHECK(allocation != NULL, "FlVirtualHeapUtPermanentCommitWithHeuristicSize: alloc succeeds");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitWithHeuristicSize: validate after alloc");
+	if (allocation)
+	{
+		FlVirtualHeapFree(heap, allocation);
+	}
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitWithHeuristicSize: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// With a zero heap size and a permanent commit size above the heuristic heap
+// size, the heap size becomes the rounded permanent commit size. That asks the
+// system to commit more than the heuristic share of physical memory, which the
+// system may refuse, so both outcomes are valid: a fully committed heap of
+// exactly the rounded permanent commit size, or E_OUTOFMEMORY with a NULL heap.
+// The committed pages are never touched, and the heap is deleted at once.
+static void FlVirtualHeapUtPermanentCommitAboveHeuristicSize(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* defaultHeap = NULL;
+	HRESULT defaultResult = FlVirtualHeapCreate(&defaultHeap, 0, 0);
+	FL_UT_CHECK(defaultResult == S_OK, "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: default create succeeded");
+	FL_UT_CHECK(defaultHeap != NULL, "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: default heap non-null");
+	if (!defaultHeap)
+	{
+		return;
+	}
+	size_t allocationGranularity = defaultHeap->allocationGranularity;
+	size_t heuristicSize = defaultHeap->regionReservedSize;
+	FlVirtualHeapDelete(defaultHeap);
+
+	FL_UT_CHECK(heuristicSize <= SIZE_MAX - allocationGranularity, "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: heuristic size leaves room for one more unit");
+	if (heuristicSize > SIZE_MAX - allocationGranularity)
+	{
+		return;
+	}
+	size_t expectedSize = heuristicSize + allocationGranularity;
+
+	FLVirtualHeap* heap = (FLVirtualHeap*)(uintptr_t)0xDEADBEEF;
+	HRESULT result = FlVirtualHeapCreate(&heap, 0, heuristicSize + 1);
+	FL_UT_CHECK(result == S_OK || result == E_OUTOFMEMORY, "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: create succeeds or fails with E_OUTOFMEMORY");
+	if (result == S_OK)
+	{
+		FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: heap non-null on success");
+		if (heap)
+		{
+			FL_UT_CHECK(heap->regionReservedSize == expectedSize, "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: heap size is the rounded permanent commit size");
+			FL_UT_CHECK(heap->regionCommittedSize == expectedSize, "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: whole heap committed");
+			FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, expectedSize), "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: invariants");
+			FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: validate");
+			FlVirtualHeapDelete(heap);
+		}
+	}
+	else
+	{
+		FL_UT_CHECK(heap == NULL, "FlVirtualHeapUtPermanentCommitAboveHeuristicSize: heap set to NULL on failure");
+	}
+}
+
+// Allocations that fit inside the permanent commit must not change the
+// committed size, neither when they are made nor when they are freed.
+static void FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+	size_t permanentCommitSize = FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS * allocationGranularity;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, heapSize, permanentCommitSize);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: permanent commit committed at create");
+
+	// Two units plus half a unit of payload fit inside the three committed units.
+	size_t firstPayload = 2 * allocationGranularity;
+	size_t secondPayload = allocationGranularity / 2;
+	uint8_t* firstAllocation = (uint8_t*)FlVirtualHeapAllocate(heap, firstPayload);
+	FL_UT_CHECK(firstAllocation != NULL, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: first alloc succeeds");
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: committed size unchanged after first alloc");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: validate after first alloc");
+
+	uint8_t* secondAllocation = (uint8_t*)FlVirtualHeapAllocate(heap, secondPayload);
+	FL_UT_CHECK(secondAllocation != NULL, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: second alloc succeeds");
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: committed size unchanged after second alloc");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: validate after second alloc");
+
+	if (firstAllocation)
+	{
+		memset(firstAllocation, 0xC3, firstPayload);
+	}
+	if (secondAllocation)
+	{
+		memset(secondAllocation, 0x3C, secondPayload);
+	}
+	if (firstAllocation)
+	{
+		FL_UT_CHECK(firstAllocation[0] == 0xC3 && firstAllocation[firstPayload - 1] == 0xC3,
+			"FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: first allocation is writable and intact");
+		FlVirtualHeapFree(heap, firstAllocation);
+		FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: committed size unchanged after first free");
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: validate after first free");
+	}
+	if (secondAllocation)
+	{
+		FL_UT_CHECK(secondAllocation[0] == 0x3C && secondAllocation[secondPayload - 1] == 0x3C,
+			"FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: second allocation is writable and intact");
+		FlVirtualHeapFree(heap, secondAllocation);
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: committed size unchanged after all frees");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: invariants after all frees");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// An allocation larger than the permanent commit commits more memory on
+// demand. Freeing it decommits back down to exactly the permanent commit, which
+// here is three units where the headroom policy alone would leave two.
+static void FlVirtualHeapUtPermanentCommitGrowAndShrinkBack(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+	size_t permanentCommitSize = FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS * allocationGranularity;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, heapSize, permanentCommitSize);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+
+	size_t bigPayload = (FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS + 2) * allocationGranularity;
+	for (size_t round = 0; round < 4; round++)
+	{
+		uint8_t* allocation = (uint8_t*)FlVirtualHeapAllocate(heap, bigPayload);
+		FL_UT_CHECK(allocation != NULL, "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: large alloc succeeds");
+		FL_UT_CHECK(heap->regionCommittedSize > bigPayload, "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: committed size grew past the permanent commit");
+		FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: invariants after large alloc");
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: validate after large alloc");
+		if (allocation)
+		{
+			memset(allocation, 0xA5, bigPayload);
+			FL_UT_CHECK(allocation[0] == 0xA5 && allocation[bigPayload - 1] == 0xA5,
+				"FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: memory above the permanent commit is writable");
+			FlVirtualHeapFree(heap, allocation);
+		}
+		FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: committed size returns to exactly the permanent commit");
+		FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: invariants after free");
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitGrowAndShrinkBack: validate after free");
+	}
+	FlVirtualHeapDelete(heap);
+}
+
+// FlVirtualHeapReAllocate decommits through the same path when it shrinks a
+// block at the end of the heap. Shrinking a large block down to a small one
+// must stop decommitting at the permanent commit and preserve the data.
+static void FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+	size_t permanentCommitSize = FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS * allocationGranularity;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, heapSize, permanentCommitSize);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+
+	size_t smallPayload = 64;
+	size_t bigPayload = (FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS + 2) * allocationGranularity;
+	uint8_t* allocation = (uint8_t*)FlVirtualHeapAllocate(heap, smallPayload);
+	FL_UT_CHECK(allocation != NULL, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: small alloc succeeds");
+	if (!allocation)
+	{
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+	for (size_t i = 0; i < smallPayload; i++)
+	{
+		allocation[i] = (uint8_t)(i + 1);
+	}
+
+	// Grow in place past the permanent commit.
+	uint8_t* grown = (uint8_t*)FlVirtualHeapReAllocate(heap, allocation, bigPayload);
+	FL_UT_CHECK(grown == allocation, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: grew in place");
+	FL_UT_CHECK(heap->regionCommittedSize > bigPayload, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: committed size grew past the permanent commit");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: invariants after grow");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: validate after grow");
+	if (!grown)
+	{
+		FlVirtualHeapFree(heap, allocation);
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+
+	// Shrink in place back to the small size; the freed tail reaches the end of
+	// the heap and is decommitted down to the permanent commit.
+	uint8_t* shrunk = (uint8_t*)FlVirtualHeapReAllocate(heap, grown, smallPayload);
+	FL_UT_CHECK(shrunk == grown, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: shrank in place");
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: committed size returns to exactly the permanent commit");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: invariants after shrink");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: validate after shrink");
+	if (shrunk)
+	{
+		int preserved = 1;
+		for (size_t i = 0; i < smallPayload; i++)
+		{
+			if (shrunk[i] != (uint8_t)(i + 1))
+			{
+				preserved = 0;
+				break;
+			}
+		}
+		FL_UT_CHECK(preserved, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: data preserved");
+		FlVirtualHeapFree(heap, shrunk);
+	}
+	else
+	{
+		FlVirtualHeapFree(heap, grown);
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: committed size unchanged after free");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// The permanent commit is only a lower bound. While a live block lies above
+// it, freeing the block behind that one still decommits, but only down to the
+// live block plus headroom, which is above the permanent commit. Once the live
+// block is freed too, the committed size returns to the permanent commit.
+static void FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+	size_t permanentCommitSize = 2 * allocationGranularity;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, heapSize, permanentCommitSize);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+
+	// The live block is as large as the permanent commit, so together with the
+	// heap descriptor it ends just above it.
+	void* liveAllocation = FlVirtualHeapAllocate(heap, permanentCommitSize);
+	FL_UT_CHECK(liveAllocation != NULL, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: live alloc succeeds");
+	void* tailAllocation = FlVirtualHeapAllocate(heap, 3 * allocationGranularity);
+	FL_UT_CHECK(tailAllocation != NULL, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: tail alloc succeeds");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: validate after allocs");
+	if (!liveAllocation || !tailAllocation)
+	{
+		FlVirtualHeapFree(heap, tailAllocation);
+		FlVirtualHeapFree(heap, liveAllocation);
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+	size_t committedWithBoth = heap->regionCommittedSize;
+	FL_UT_CHECK(committedWithBoth > permanentCommitSize + 3 * allocationGranularity, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: committed size covers both blocks");
+
+	FlVirtualHeapFree(heap, tailAllocation);
+	FL_UT_CHECK(heap->regionCommittedSize < committedWithBoth, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: committed size shrank after tail free");
+	FL_UT_CHECK(heap->regionCommittedSize > permanentCommitSize, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: committed size still covers the live block");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: invariants after tail free");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: validate after tail free");
+
+	FlVirtualHeapFree(heap, liveAllocation);
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: committed size returns to exactly the permanent commit");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: invariants after live free");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// The committed size must follow the memory the allocations need exactly, one
+// allocation-granularity unit at a time, and must stay constant for as long as
+// the permanent commit contains the allocations.
+//
+// Every block here needs exactly one unit, so with k live blocks the blocks
+// and the epilogue after them need k + 1 units:
+//   while allocating, the committed size is max(permanent, k + 1) units;
+//   while freeing from the end, one extra unit of headroom is kept, so the
+//   committed size is max(permanent, k + 2) units.
+// The same sequence is run without a permanent commit, where the lower bound
+// is the single unit committed at create, with a permanent commit in the
+// middle of the heap, and with the whole heap permanently committed, where the
+// committed size never changes at all.
+static void FlVirtualHeapUtPermanentCommitTracksDemand(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitTracksDemand: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+	// need(blockPayload) is exactly one allocation-granularity unit.
+	size_t blockPayload = allocationGranularity - FL_VIRTUAL_HEAP_UT_PERMANENT_HEADER_SIZE;
+	// The heap descriptor and the epilogue take a little of the last unit, so
+	// one block fewer than the heap has units fits.
+	size_t blockCount = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS - 1;
+
+	const size_t permanentCommitUnits[] =
+	{
+		0,
+		1,
+		FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS,
+		FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS - 1,
+		FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS,
+	};
+
+	for (size_t n = sizeof(permanentCommitUnits) / sizeof(permanentCommitUnits[0]), i = 0; i < n; i++)
+	{
+		size_t permanentCommitSize = permanentCommitUnits[i] * allocationGranularity;
+		// Without a permanent commit the single unit committed at create is the
+		// lower bound of the committed size.
+		size_t committedFloor = permanentCommitSize ? permanentCommitSize : allocationGranularity;
+
+		FLVirtualHeap* heap = NULL;
+		HRESULT result = FlVirtualHeapCreate(&heap, heapSize, permanentCommitSize);
+		FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitTracksDemand: create succeeded");
+		FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitTracksDemand: heap non-null");
+		if (!heap)
+		{
+			continue;
+		}
+		FL_UT_CHECK(heap->regionCommittedSize == committedFloor, "FlVirtualHeapUtPermanentCommitTracksDemand: committed size at create");
+
+		uint8_t* blocks[FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS - 1];
+		size_t liveCount = 0;
+		int allAllocated = 1;
+		int committedSizeFollowedGrowth = 1;
+		int committedSizeFollowedShrink = 1;
+		int allValidatesPassed = 1;
+		int allDataIntact = 1;
+
+		while (liveCount < blockCount)
+		{
+			uint8_t* block = (uint8_t*)FlVirtualHeapAllocate(heap, blockPayload);
+			if (!block)
+			{
+				allAllocated = 0;
+				break;
+			}
+			block[0] = (uint8_t)(liveCount + 1);
+			block[blockPayload - 1] = (uint8_t)(liveCount + 1);
+			blocks[liveCount] = block;
+			liveCount++;
+
+			size_t expectedCommittedSize = (liveCount + 1) * allocationGranularity;
+			if (expectedCommittedSize < committedFloor)
+			{
+				expectedCommittedSize = committedFloor;
+			}
+			if (heap->regionCommittedSize != expectedCommittedSize)
+			{
+				committedSizeFollowedGrowth = 0;
+			}
+			if (!FlVirtualHeapValidate(heap) || !FlVirtualHeapUtPermanentInvariantsHold(heap, committedFloor))
+			{
+				allValidatesPassed = 0;
+			}
+		}
+		FL_UT_CHECK(allAllocated, "FlVirtualHeapUtPermanentCommitTracksDemand: every block allocated");
+		FL_UT_CHECK(committedSizeFollowedGrowth, "FlVirtualHeapUtPermanentCommitTracksDemand: committed size is max(permanent, live + 1) units while allocating");
+
+		if (allAllocated)
+		{
+			// The heap is committed to its full size now and has no room for
+			// another one-unit block.
+			void* extraBlock = FlVirtualHeapAllocate(heap, blockPayload);
+			FL_UT_CHECK(extraBlock == NULL, "FlVirtualHeapUtPermanentCommitTracksDemand: block past the heap size returns NULL");
+			FL_UT_CHECK(heap->regionCommittedSize == heapSize, "FlVirtualHeapUtPermanentCommitTracksDemand: whole heap committed when full");
+			if (extraBlock)
+			{
+				FlVirtualHeapFree(heap, extraBlock);
+			}
+			if (!FlVirtualHeapValidate(heap))
+			{
+				allValidatesPassed = 0;
+			}
+		}
+
+		while (liveCount > 0)
+		{
+			liveCount--;
+			uint8_t* block = blocks[liveCount];
+			if (block[0] != (uint8_t)(liveCount + 1) || block[blockPayload - 1] != (uint8_t)(liveCount + 1))
+			{
+				allDataIntact = 0;
+			}
+			FlVirtualHeapFree(heap, block);
+
+			size_t expectedCommittedSize = (liveCount + 2) * allocationGranularity;
+			if (expectedCommittedSize < committedFloor)
+			{
+				expectedCommittedSize = committedFloor;
+			}
+			if (heap->regionCommittedSize != expectedCommittedSize)
+			{
+				committedSizeFollowedShrink = 0;
+			}
+			if (!FlVirtualHeapValidate(heap) || !FlVirtualHeapUtPermanentInvariantsHold(heap, committedFloor))
+			{
+				allValidatesPassed = 0;
+			}
+		}
+		FL_UT_CHECK(committedSizeFollowedShrink, "FlVirtualHeapUtPermanentCommitTracksDemand: committed size is max(permanent, live + 2) units while freeing");
+		FL_UT_CHECK(allDataIntact, "FlVirtualHeapUtPermanentCommitTracksDemand: all data intact");
+		FL_UT_CHECK(allValidatesPassed, "FlVirtualHeapUtPermanentCommitTracksDemand: heap valid and invariants held after every operation");
+		FlVirtualHeapDelete(heap);
+	}
+}
+
+// The exact boundary of the permanent commit. An allocation that needs every
+// usable byte of the permanent commit must not commit anything, and an
+// allocation that needs a single byte more must commit exactly one more
+// allocation-granularity unit, which is decommitted again when it is freed.
+static void FlVirtualHeapUtPermanentCommitExactFitBoundary(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitExactFitBoundary: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+	size_t permanentCommitSize = FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS * allocationGranularity;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, heapSize, permanentCommitSize);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitExactFitBoundary: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitExactFitBoundary: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+
+	// need(exactFitPayload) is every byte of the permanent commit between the
+	// heap descriptor and the epilogue.
+	size_t exactFitPayload = permanentCommitSize - sizeof(FLVirtualHeap) - FL_VIRTUAL_HEAP_UT_PERMANENT_EPILOGUE_SIZE - FL_VIRTUAL_HEAP_UT_PERMANENT_HEADER_SIZE;
+
+	// Exactly full: nothing is committed.
+	uint8_t* exactFit = (uint8_t*)FlVirtualHeapAllocate(heap, exactFitPayload);
+	FL_UT_CHECK(exactFit != NULL, "FlVirtualHeapUtPermanentCommitExactFitBoundary: exact fit alloc succeeds");
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitExactFitBoundary: exact fit commits nothing");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitExactFitBoundary: validate after exact fit");
+	if (!exactFit)
+	{
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+	exactFit[0] = 0x11;
+	exactFit[exactFitPayload - 1] = 0x22;
+
+	// One more minimal allocation does not fit in the permanent commit any
+	// more and commits exactly one more unit.
+	void* oneByte = FlVirtualHeapAllocate(heap, 1);
+	FL_UT_CHECK(oneByte != NULL, "FlVirtualHeapUtPermanentCommitExactFitBoundary: alloc past the permanent commit succeeds");
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize + allocationGranularity, "FlVirtualHeapUtPermanentCommitExactFitBoundary: exactly one more unit committed");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitExactFitBoundary: validate after alloc past the permanent commit");
+	FL_UT_CHECK(exactFit[0] == 0x11 && exactFit[exactFitPayload - 1] == 0x22, "FlVirtualHeapUtPermanentCommitExactFitBoundary: exact fit data intact");
+
+	// Freeing it leaves the one unit above the permanent commit as headroom,
+	// because the live block still reaches the end of the permanent commit.
+	FlVirtualHeapFree(heap, oneByte);
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize + allocationGranularity, "FlVirtualHeapUtPermanentCommitExactFitBoundary: headroom unit kept while the permanent commit is full");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitExactFitBoundary: validate after freeing the alloc past the permanent commit");
+
+	FlVirtualHeapFree(heap, exactFit);
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitExactFitBoundary: committed size returns to the permanent commit");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitExactFitBoundary: validate after freeing the exact fit");
+
+	// A single allocation one byte larger than the exact fit commits exactly
+	// one more unit, and freeing it decommits that unit again.
+	void* oneByteTooLarge = FlVirtualHeapAllocate(heap, exactFitPayload + 1);
+	FL_UT_CHECK(oneByteTooLarge != NULL, "FlVirtualHeapUtPermanentCommitExactFitBoundary: alloc one byte over the exact fit succeeds");
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize + allocationGranularity, "FlVirtualHeapUtPermanentCommitExactFitBoundary: one byte over commits exactly one more unit");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitExactFitBoundary: validate after alloc one byte over");
+	if (oneByteTooLarge)
+	{
+		FlVirtualHeapFree(heap, oneByteTooLarge);
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitExactFitBoundary: the extra unit is decommitted after free");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize), "FlVirtualHeapUtPermanentCommitExactFitBoundary: final invariants");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitExactFitBoundary: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_SHADOW_SIZE       32
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_OP_COUNT          3000
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_SMALL_SIZE_LIMIT  ((size_t)4096)
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_LARGE_SIZE_ONE_IN 8
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_ALLOCATE          0
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_FREE              1
+#define FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_REALLOCATE        2
+
+// Picks a request size for the permanent commit fuzz: mostly small, and one in
+// FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_LARGE_SIZE_ONE_IN up to a whole
+// allocation-granularity unit, so that the committed size keeps crossing the
+// permanent commit in both directions. The high bits of the generator output
+// are used because the low bits of an LCG have very short periods.
+static size_t FlVirtualHeapUtPermanentFuzzSize(_Inout_ uint32_t* rngState, size_t allocationGranularity)
+{
+	uint32_t kind = FlVirtualHeapUtLcg(rngState) >> 16;
+	uint32_t magnitude = FlVirtualHeapUtLcg(rngState) >> 8;
+	size_t limit = (kind % FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_LARGE_SIZE_ONE_IN) == 0 ? allocationGranularity : FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_SMALL_SIZE_LIMIT;
+	return ((size_t)magnitude % limit) + 1;
+}
+
+// Random interleaved allocate / free / reallocate on a heap with a permanent
+// commit. After every operation the heap must validate and the committed size
+// must lie between the permanent commit and the reservation. Every block
+// carries a fill pattern that is verified before the block is freed or
+// reallocated, and a reallocation must preserve the common prefix.
+static void FlVirtualHeapUtPermanentCommitFuzz(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtPermanentCommitFuzz: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS * allocationGranularity;
+	size_t permanentCommitSize = FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS * allocationGranularity;
+
+	FLVirtualHeap* heap = NULL;
+	HRESULT result = FlVirtualHeapCreate(&heap, heapSize, permanentCommitSize);
+	FL_UT_CHECK(result == S_OK, "FlVirtualHeapUtPermanentCommitFuzz: create succeeded");
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtPermanentCommitFuzz: heap non-null");
+	if (!heap)
+	{
+		return;
+	}
+
+	FLVirtualHeapUtShadow shadow[FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_SHADOW_SIZE];
+	size_t liveCount = 0;
+	uint32_t rngState = 0x0BADF00D;
+	int allDataIntact = 1;
+	int allValidatesPassed = 1;
+	int allInvariantsHeld = 1;
+	int committedSizeWentAbovePermanent = 0;
+	int committedSizeReturnedToPermanent = 0;
+
+	for (size_t operation = 0; operation < FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_OP_COUNT; operation++)
+	{
+		uint32_t roll = (FlVirtualHeapUtLcg(&rngState) >> 16) % 10;
+		int operationType;
+		if (liveCount == 0)
+		{
+			operationType = FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_ALLOCATE;
+		}
+		else if (liveCount == FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_SHADOW_SIZE)
+		{
+			operationType = (roll < 5) ? FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_FREE : FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_REALLOCATE;
+		}
+		else
+		{
+			operationType = (roll < 4) ? FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_ALLOCATE :
+				((roll < 7) ? FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_FREE : FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_REALLOCATE);
+		}
+
+		if (operationType == FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_ALLOCATE)
+		{
+			size_t allocationSize = FlVirtualHeapUtPermanentFuzzSize(&rngState, allocationGranularity);
+			uint8_t fillByte = (uint8_t)(FlVirtualHeapUtLcg(&rngState) >> 24);
+			void* allocation = FlVirtualHeapAllocate(heap, allocationSize);
+			// A NULL result only means the heap is full, which is a valid outcome.
+			if (allocation)
+			{
+				memset(allocation, fillByte, allocationSize);
+				shadow[liveCount].pointer = allocation;
+				shadow[liveCount].size = allocationSize;
+				shadow[liveCount].fillByte = fillByte;
+				liveCount++;
+			}
+		}
+		else if (operationType == FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_FREE)
+		{
+			size_t slotIndex = (size_t)(FlVirtualHeapUtLcg(&rngState) >> 16) % liveCount;
+			if (!FlVirtualHeapUtPermanentIsFilled((const uint8_t*)shadow[slotIndex].pointer, shadow[slotIndex].size, shadow[slotIndex].fillByte))
+			{
+				allDataIntact = 0;
+			}
+			FlVirtualHeapFree(heap, shadow[slotIndex].pointer);
+			shadow[slotIndex] = shadow[liveCount - 1];
+			liveCount--;
+		}
+		else
+		{
+			size_t slotIndex = (size_t)(FlVirtualHeapUtLcg(&rngState) >> 16) % liveCount;
+			size_t oldSize = shadow[slotIndex].size;
+			uint8_t oldFillByte = shadow[slotIndex].fillByte;
+			if (!FlVirtualHeapUtPermanentIsFilled((const uint8_t*)shadow[slotIndex].pointer, oldSize, oldFillByte))
+			{
+				allDataIntact = 0;
+			}
+
+			size_t newSize = FlVirtualHeapUtPermanentFuzzSize(&rngState, allocationGranularity);
+			uint8_t newFillByte = (uint8_t)(FlVirtualHeapUtLcg(&rngState) >> 24);
+			void* newPointer = FlVirtualHeapReAllocate(heap, shadow[slotIndex].pointer, newSize);
+			// A NULL result means the heap is full and the original block is
+			// still valid and unchanged, so its shadow entry stays as it is.
+			if (newPointer)
+			{
+				size_t preservedSize = oldSize < newSize ? oldSize : newSize;
+				if (!FlVirtualHeapUtPermanentIsFilled((const uint8_t*)newPointer, preservedSize, oldFillByte))
+				{
+					allDataIntact = 0;
+				}
+				memset(newPointer, newFillByte, newSize);
+				shadow[slotIndex].pointer = newPointer;
+				shadow[slotIndex].size = newSize;
+				shadow[slotIndex].fillByte = newFillByte;
+			}
+			else if (!FlVirtualHeapUtPermanentIsFilled((const uint8_t*)shadow[slotIndex].pointer, oldSize, oldFillByte))
+			{
+				allDataIntact = 0;
+			}
+		}
+
+		if (!FlVirtualHeapValidate(heap))
+		{
+			allValidatesPassed = 0;
+			break;
+		}
+		if (!FlVirtualHeapUtPermanentInvariantsHold(heap, permanentCommitSize))
+		{
+			allInvariantsHeld = 0;
+			break;
+		}
+		if (heap->regionCommittedSize > permanentCommitSize)
+		{
+			committedSizeWentAbovePermanent = 1;
+		}
+		else if (committedSizeWentAbovePermanent)
+		{
+			committedSizeReturnedToPermanent = 1;
+		}
+	}
+
+	FL_UT_CHECK(allDataIntact, "FlVirtualHeapUtPermanentCommitFuzz: all data intact");
+	FL_UT_CHECK(allValidatesPassed, "FlVirtualHeapUtPermanentCommitFuzz: heap valid after every operation");
+	FL_UT_CHECK(allInvariantsHeld, "FlVirtualHeapUtPermanentCommitFuzz: committed size never below the permanent commit");
+	FL_UT_CHECK(committedSizeWentAbovePermanent, "FlVirtualHeapUtPermanentCommitFuzz: committed size grew past the permanent commit at least once");
+	FL_UT_CHECK(committedSizeReturnedToPermanent, "FlVirtualHeapUtPermanentCommitFuzz: committed size returned to the permanent commit at least once");
+
+	if (allValidatesPassed && allInvariantsHeld)
+	{
+		for (size_t i = 0; i < liveCount; i++)
+		{
+			if (!FlVirtualHeapUtPermanentIsFilled((const uint8_t*)shadow[i].pointer, shadow[i].size, shadow[i].fillByte))
+			{
+				allDataIntact = 0;
+			}
+			FlVirtualHeapFree(heap, shadow[i].pointer);
+		}
+		FL_UT_CHECK(allDataIntact, "FlVirtualHeapUtPermanentCommitFuzz: remaining data intact at the end");
+		FL_UT_CHECK(heap->regionCommittedSize == permanentCommitSize, "FlVirtualHeapUtPermanentCommitFuzz: committed size is exactly the permanent commit after freeing everything");
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtPermanentCommitFuzz: final validate");
+	}
+	FlVirtualHeapDelete(heap);
+}
+
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_SHADOW_SIZE
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_OP_COUNT
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_SMALL_SIZE_LIMIT
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_LARGE_SIZE_ONE_IN
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_ALLOCATE
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_FREE
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_FUZZ_REALLOCATE
+
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_HEAP_UNITS
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_COMMIT_UNITS
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_HEADER_SIZE
+#undef FL_VIRTUAL_HEAP_UT_PERMANENT_EPILOGUE_SIZE
+
+// ---------------------------------------------------------------------------
 // Test suite entry point
 // ---------------------------------------------------------------------------
 
@@ -2523,4 +3570,18 @@ void FlVirtualHeapUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 	FL_UT_RUN_CASE(FlVirtualHeapUtCoalesceEveryTreePosition);
 	FL_UT_RUN_CASE(FlVirtualHeapUtCoalesceRepublishesSubtreeMax);
 	FL_UT_RUN_CASE(FlVirtualHeapUtReallocGrowMinimumStepIntoFreeBlock);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitZeroIsDefault);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitRoundsUp);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitEqualsHeapSize);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitLargerThanHeapSizeFails);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitOverflowFails);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitWithHeuristicSize);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitAboveHeuristicSize);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitAllocateWithinDoesNotCommit);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitGrowAndShrinkBack);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitReallocShrinkKeepsFloor);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitLiveBlockAboveFloor);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitTracksDemand);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitExactFitBoundary);
+	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitFuzz);
 }

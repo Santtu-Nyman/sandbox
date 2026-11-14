@@ -65,6 +65,18 @@
 		Minimum block size is 48:  8 (header) + 32 (FLVirtualHeapNode) + 8
 		(footer).  Every block, whether free or allocated, is at least this
 		large so that any allocated block can be freed without reallocation.
+
+		Permanent commit:
+
+			The first regionPermanentCommitSize bytes of the region are
+			committed by FlVirtualHeapCreate and are never decommitted before
+			FlVirtualHeapDelete.  The value is the permanent commit size given
+			to FlVirtualHeapCreate rounded up to the allocation granularity,
+			and never less than the minimum initial commit, so it is the one
+			lower bound of regionCommittedSize: FlVirtualHeapInternalShrink
+			never decommits below it.  The layout above does not change; a
+			permanently committed heap simply starts with a larger spanning
+			free block.
 */
 
 #define WIN32_LEAN_AND_MEAN
@@ -882,7 +894,7 @@ static size_t FlVirtualHeapInternalCalculateHeuristicMaximumHeapSize(
 
 // ---------- Public API ----------
 
-HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size)
+HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size, _In_ size_t permanentCommitSize)
 {
 	assert(FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE == 40);
 	assert((FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE & 0xF) == 0x8);
@@ -900,21 +912,55 @@ HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size)
 		return E_FAIL;
 	}
 
-	if (!size)
+	// Largest size that can still be rounded up to the allocation granularity
+	// without overflow.
+	const size_t maximumRoundableSize = (~(size_t)0) & ~(allocationGranularity - 1);
+
+	int sizeIsHeuristic = !size;
+	if (sizeIsHeuristic)
 	{
 		size = FlVirtualHeapInternalCalculateHeuristicMaximumHeapSize(allocationGranularity, totalPhysicalMemory, totalVirtualMemory);
-		assert(size && (size % allocationGranularity) == 0 && size <= ((~(size_t)0) & ~(allocationGranularity - 1)));
+		assert(size && (size % allocationGranularity) == 0 && size <= maximumRoundableSize);
 	}
 	if (size < FL_VIRTUAL_HEAP_MIN_REGION_SIZE)
 	{
 		size = FL_VIRTUAL_HEAP_MIN_REGION_SIZE;
-		assert(size <= ((~(size_t)0) & ~(allocationGranularity - 1)));
+		assert(size <= maximumRoundableSize);
 	}
-	if (size > ((~(size_t)0) & ~(allocationGranularity - 1)))
+	if (size > maximumRoundableSize)
 	{
 		return E_OUTOFMEMORY;
 	}
 	size = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(size, allocationGranularity);
+
+	// size is a multiple of the allocation granularity here, so comparing the
+	// unrounded permanent commit size against it gives the same result as
+	// comparing the two rounded values, without a rounding that could overflow.
+	if (permanentCommitSize > size)
+	{
+		if (!sizeIsHeuristic)
+		{
+			return E_INVALIDARG;
+		}
+		if (permanentCommitSize > maximumRoundableSize)
+		{
+			return E_OUTOFMEMORY;
+		}
+		// The heuristic heap size is too small to hold the permanent commit,
+		// so the heap becomes exactly as large as the permanent commit.
+		size = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(permanentCommitSize, allocationGranularity);
+	}
+
+	// The committed size never drops below this value while the heap exists.
+	// permanentCommitSize is at most size here, so the rounding can not
+	// overflow and the result can not exceed size.
+	size_t committedSize = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(FL_VIRTUAL_HEAP_MIN_REGION_SIZE, allocationGranularity);
+	size_t roundedPermanentCommitSize = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(permanentCommitSize, allocationGranularity);
+	if (committedSize < roundedPermanentCommitSize)
+	{
+		committedSize = roundedPermanentCommitSize;
+	}
+	assert(committedSize <= size);
 
 	void* memory = FlVirtualHeapInternalReserveMemory(allocationGranularity, size);
 	if (!memory)
@@ -922,7 +968,6 @@ HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size)
 		return E_OUTOFMEMORY;
 	}
 
-	size_t committedSize = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(FL_VIRTUAL_HEAP_MIN_REGION_SIZE, allocationGranularity);
 	if (!FlVirtualHeapInternalCommitRange(memory, committedSize))
 	{
 		FlVirtualHeapInternalFreeMemory(memory);
@@ -933,6 +978,7 @@ HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size)
 	heapDescriptor->regionReservedSize = size;
 	heapDescriptor->regionCommittedSize = committedSize;
 	heapDescriptor->allocationGranularity = allocationGranularity;
+	heapDescriptor->regionPermanentCommitSize = committedSize;
 
 	void* firstBlock = FlVirtualHeapFirstBlock(heapDescriptor);
 	void* epilogueBlock = FlVirtualHeapEpilogueBlock(heapDescriptor);
@@ -1033,7 +1079,8 @@ static int FlVirtualHeapInternalGrow(_Inout_ FLVirtualHeap* heap, _In_ size_t ad
 // Decommits trailing pages that are no longer needed after a free/shrink
 // operation leaves trailingFreeBlock as the last block before the epilogue,
 // keeping one allocationGranularity unit of headroom to avoid commit/
-// decommit churn under repeated allocation at the boundary.
+// decommit churn under repeated allocation at the boundary. Never decommits
+// below regionPermanentCommitSize.
 static void FlVirtualHeapInternalShrink(_Inout_ FLVirtualHeap* heap, _In_ void* trailingFreeBlock)
 {
 	size_t allocationGranularity = heap->allocationGranularity;
@@ -1042,7 +1089,7 @@ static void FlVirtualHeapInternalShrink(_Inout_ FLVirtualHeap* heap, _In_ void* 
 	size_t trailingSize = FlVirtualHeapBlockSize(headerWord);
 	size_t trailingOffset = (uintptr_t)trailingFreeBlock - (uintptr_t)heap;
 
-	size_t committedFloor = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(FL_VIRTUAL_HEAP_MIN_REGION_SIZE, allocationGranularity);
+	size_t committedFloor = heap->regionPermanentCommitSize;
 	// Smallest committed size that still fully backs the block and the
 	// epilogue after it, plus one allocation-granularity unit of headroom.
 	size_t target = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(trailingOffset + FL_VIRTUAL_HEAP_EPILOGUE_SIZE, allocationGranularity) + allocationGranularity;
@@ -1403,7 +1450,22 @@ int FlVirtualHeapValidate(_In_ FLVirtualHeap* heap)
 		return 0;
 	}
 
-	size_t committedFloor = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(FL_VIRTUAL_HEAP_MIN_REGION_SIZE, heap->allocationGranularity);
+	if (!FL_VIRTUAL_HEAP_IS_POSITIVE_POWER_OF_2(heap->allocationGranularity))
+	{
+		return 0;
+	}
+
+	// The permanent commit is a whole number of allocation-granularity units,
+	// never less than the minimum initial commit and never more than the
+	// reservation.
+	size_t committedFloor = heap->regionPermanentCommitSize;
+	if ((committedFloor % heap->allocationGranularity) != 0 ||
+		committedFloor < FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(FL_VIRTUAL_HEAP_MIN_REGION_SIZE, heap->allocationGranularity) ||
+		committedFloor > heap->regionReservedSize)
+	{
+		return 0;
+	}
+
 	if (!heap->regionCommittedSize ||
 		(heap->regionCommittedSize % heap->allocationGranularity) != 0 ||
 		heap->regionCommittedSize < committedFloor ||
@@ -1439,7 +1501,11 @@ int FlVirtualHeapValidate(_In_ FLVirtualHeap* heap)
 			// A free block directly before the epilogue must be smaller than
 			// two allocation-granularity units; anything at or above that
 			// should already have been decommitted by FlVirtualHeapInternalShrink.
-			if (previousWasFree && previousBlockSize >= 2 * heap->allocationGranularity)
+			// The exception is a heap that is committed no further than its
+			// permanent commit, which is never decommitted however much of
+			// it is free.
+			if (previousWasFree && previousBlockSize >= 2 * heap->allocationGranularity &&
+				heap->regionCommittedSize > committedFloor)
 			{
 				return 0;
 			}

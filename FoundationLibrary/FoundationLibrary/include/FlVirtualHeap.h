@@ -4,6 +4,8 @@
 	Version history
 		version 0.9.0 2026-09-07
 			Initial version.
+		version 0.10.0 2026-11-14
+			Added the permanent commit size parameter to FlVirtualHeapCreate.
 
 	License:
 
@@ -73,16 +75,29 @@ typedef struct FLVirtualHeapNode
 	size_t subtreeMax;
 } FLVirtualHeapNode;
 
+// Heap descriptor located at the heap base address.
+//
+// regionReservedSize is the size in bytes of the reserved address range and
+// regionCommittedSize is the size in bytes of its currently committed prefix.
+// regionPermanentCommitSize is the size in bytes of the prefix that stays
+// committed until the heap is deleted; regionCommittedSize never drops below
+// it. All three are multiples of allocationGranularity, which is the internal
+// page size of the heap, and
+//     regionPermanentCommitSize <= regionCommittedSize <= regionReservedSize
+// always holds.
+//
+// The structure must stay exactly 40 bytes: block addresses are derived from
+// its size and must be equal to 8 modulo FL_VIRTUAL_HEAP_ALIGNMENT.
 typedef struct FLVirtualHeap
 {
 	FLVirtualHeapNode* treeRoot;
 	size_t regionReservedSize;
 	size_t regionCommittedSize;
 	size_t allocationGranularity;
-	uint64_t padding_;
+	size_t regionPermanentCommitSize;
 } FLVirtualHeap;
 
-HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size);
+HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size, _In_ size_t permanentCommitSize);
 /*
 	Procedure:
 			FlVirtualHeapCreate
@@ -90,28 +105,56 @@ HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size);
 		Description:
 			This procedure creates a new heap that can be used by other Fl heap functions.
 			The function reserves the entire heap backing address range up front but only
-			commits a small initial amount of physical/page-file backed memory. Additional
+			commits the permanent commit size of physical/page-file backed memory, or a
+			small initial amount when no permanent commit size is given. Additional
 			memory is committed on demand, in allocation granularity increments, as
 			allocations require it, and trailing committed pages are decommitted again as
-			the heap shrinks. The function initializes the heap base structure.
+			the heap shrinks. The committed size never shrinks below the permanent commit
+			size. The function initializes the heap base structure.
+
+			Both size parameters count all bytes of the heap backing address range,
+			including the small amount used by the heap for its own bookkeeping, and
+			both are rounded up to the allocation granularity, which is the internal
+			page size of the heap.
 
 		Parameters:
 			heap:
 				Pointer to a variable that will receive the heap base address on success.
 				Set to NULL on failure.
 				The entire heap is located inside a continuous block of memory and the
-				returned heap base address points into the beginning od this continuous block.
+				returned heap base address points into the beginning of this continuous block.
 
 			size:
 				Minimum total size in bytes of virtual address space reserved for the heap.
 				This is the maximum size the heap can grow to; it does not mean this many
 				bytes are committed up front.
-				If this value is zero the then heuristic value based on total system RAM is used.
+				The value is rounded up to the allocation granularity.
+				If this value is zero then a heuristic value based on total system RAM is
+				used. If that heuristic value is less than the rounded permanent commit
+				size, the rounded permanent commit size is used instead.
+
+			permanentCommitSize:
+				Minimum size in bytes of memory, counted from the heap base address, that
+				is committed when the heap is created and stays committed until the heap
+				is deleted with FlVirtualHeapDelete. Allocations that fit inside this
+				memory never need to commit more memory, so they can not fail because of
+				a failing commit.
+				The value is rounded up to the allocation granularity.
+				If size is not zero, the rounded value must not be greater than the
+				rounded size. The two may be equal, in which case the entire heap is
+				committed for its whole lifetime.
+				If this value is zero the heap keeps only its small initial amount of
+				memory committed.
 
 		Return:
 			Returns S_OK on success.
-			Returns E_OUTOFMEMORY if the virtual memory reservation fails or if size
-			is too large to round up without overflow.
+			Returns E_INVALIDARG if size is not zero and permanentCommitSize rounded up
+			to the allocation granularity is greater than size rounded up to the
+			allocation granularity.
+			Returns E_OUTOFMEMORY if the virtual memory reservation fails, if committing
+			the initial memory fails, or if size or permanentCommitSize is too large to
+			round up without overflow.
+			Returns E_FAIL if the system memory information can not be queried.
 */
 
 void FlVirtualHeapDelete(_In_ FLVirtualHeap* heap);
