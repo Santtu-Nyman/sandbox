@@ -55,6 +55,13 @@ void FlFraction64UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlMd5UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlSha1UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlSha256UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlSha384UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlSha512UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlSha3_256UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlSha3_384UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlSha3_512UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlShake128UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlShake256UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlSha256HmacUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlPbkdf2Sha256HmacUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlRandomFileNameUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
@@ -66,6 +73,13 @@ void FlWin32FilePathUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlWin32CommandLineUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlVirtualHeapUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlHttpUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlFloatStringUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+#ifdef FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT
+// The double precision functions of FlFloatString and their tests exist only when
+// FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT is defined, as ut/build_ut.bat does.
+void FlDoubleStringUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+#endif // FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT
 
 // Runs a UT category, prints its result line, and accumulates into the totals.
 // The counts are test cases of the category, not the checks the cases perform.
@@ -93,6 +107,13 @@ int main(void)
 	FL_UT_RUN_CATEGORY("MD5",                FlMd5UtRun,              &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("SHA1",               FlSha1UtRun,             &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("SHA256",             FlSha256UtRun,           &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("SHA384",             FlSha384UtRun,           &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("SHA512",             FlSha512UtRun,           &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("SHA3-256",           FlSha3_256UtRun,         &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("SHA3-384",           FlSha3_384UtRun,         &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("SHA3-512",           FlSha3_512UtRun,         &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("SHAKE128",           FlShake128UtRun,         &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("SHAKE256",           FlShake256UtRun,         &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("SHA256-HMAC",        FlSha256HmacUtRun,       &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("PBKDF2-HMAC-SHA256", FlPbkdf2Sha256HmacUtRun, &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("RandomFileName",     FlRandomFileNameUtRun,   &testCount, &failCount);
@@ -104,6 +125,11 @@ int main(void)
 	FL_UT_RUN_CATEGORY("Win32CommandLine",   FlWin32CommandLineUtRun, &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("VirtualHeap",        FlVirtualHeapUtRun,      &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("HTTP",               FlHttpUtRun,             &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("ApplicationData",    FlApplicationDataUtRun,  &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("FloatString",        FlFloatStringUtRun,      &testCount, &failCount);
+#ifdef FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT
+	FL_UT_RUN_CATEGORY("DoubleString",       FlDoubleStringUtRun,     &testCount, &failCount);
+#endif // FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT
 
 	printf("--------------------------------------------------\n");
 	if (failCount == 0)

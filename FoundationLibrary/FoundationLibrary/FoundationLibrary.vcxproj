@@ -152,7 +152,9 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="include\FlAes256.h" />
+    <ClInclude Include="include\FlApplicationData.h" />
     <ClInclude Include="include\FlCrc32.h" />
+    <ClInclude Include="include\FlFloatString.h" />
     <ClInclude Include="include\FlFraction64.h" />
     <ClInclude Include="include\flHRESULT.h" />
     <ClInclude Include="include\FlHttp.h" />
@@ -164,6 +166,13 @@
     <ClInclude Include="include\FlSha1.h" />
     <ClInclude Include="include\FlSha256.h" />
     <ClInclude Include="include\FlSha256Hmac.h" />
+    <ClInclude Include="include\FlSha384.h" />
+    <ClInclude Include="include\FlSha3_256.h" />
+    <ClInclude Include="include\FlSha3_384.h" />
+    <ClInclude Include="include\FlSha3_512.h" />
+    <ClInclude Include="include\FlSha512.h" />
+    <ClInclude Include="include\FlShake128.h" />
+    <ClInclude Include="include\FlShake256.h" />
     <ClInclude Include="include\FlUnicode.h" />
     <ClInclude Include="include\FlUuid.h" />
     <ClInclude Include="include\FlVirtualHeap.h" />
@@ -173,7 +182,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="source\FlAes256.c" />
+    <ClCompile Include="source\FlApplicationData.c" />
     <ClCompile Include="source\FlCrc32.c" />
+    <ClCompile Include="source\FlFloatString.c" />
     <ClCompile Include="source\FlFraction64.c" />
     <ClCompile Include="source\FlHttp.c" />
     <ClCompile Include="source\FlMd5.c" />
@@ -183,13 +194,22 @@
     <ClCompile Include="source\FlSha1.c" />
     <ClCompile Include="source\FlSha256.c" />
     <ClCompile Include="source\FlSha256Hmac.c" />
+    <ClCompile Include="source\FlSha384.c" />
+    <ClCompile Include="source\FlSha3_256.c" />
+    <ClCompile Include="source\FlSha3_384.c" />
+    <ClCompile Include="source\FlSha3_512.c" />
+    <ClCompile Include="source\FlSha512.c" />
+    <ClCompile Include="source\FlShake128.c" />
+    <ClCompile Include="source\FlShake256.c" />
     <ClCompile Include="source\FlUnicode.c" />
     <ClCompile Include="source\FlUuid.c" />
     <ClCompile Include="source\FlVirtualHeap.c" />
     <ClCompile Include="source\FlWin32CommandLine.c" />
     <ClCompile Include="source\FlWin32FilePath.c" />
     <ClCompile Include="ut\FlAes256Ut.c" />
+    <ClCompile Include="ut\FlApplicationDataUt.c" />
     <ClCompile Include="ut\FlCrc32Ut.c" />
+    <ClCompile Include="ut\FlFloatStringUt.c" />
     <ClCompile Include="ut\FlFraction64Ut.c" />
     <ClCompile Include="ut\FlHttpUt.c" />
     <ClCompile Include="ut\FlMd5Ut.c" />
@@ -199,12 +219,22 @@
     <ClCompile Include="ut\FlSha1Ut.c" />
     <ClCompile Include="ut\FlSha256HmacUt.c" />
     <ClCompile Include="ut\FlSha256Ut.c" />
+    <ClCompile Include="ut\FlSha384Ut.c" />
+    <ClCompile Include="ut\FlSha3_256Ut.c" />
+    <ClCompile Include="ut\FlSha3_384Ut.c" />
+    <ClCompile Include="ut\FlSha3_512Ut.c" />
+    <ClCompile Include="ut\FlSha512Ut.c" />
+    <ClCompile Include="ut\FlShake128Ut.c" />
+    <ClCompile Include="ut\FlShake256Ut.c" />
     <ClCompile Include="ut\FlUnicodeUt.c" />
     <ClCompile Include="ut\FlUtMain.c" />
     <ClCompile Include="ut\FlUuidUt.c" />
     <ClCompile Include="ut\FlVirtualHeapUt.c" />
     <ClCompile Include="ut\FlWin32CommandLineUt.c" />
     <ClCompile Include="ut\FlWin32FilePathUt.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="ut\FlUt.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

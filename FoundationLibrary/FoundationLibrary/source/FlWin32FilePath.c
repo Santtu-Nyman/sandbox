@@ -256,8 +256,12 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			}
 		}
 
+		// The length is counted exactly as the components are written below: empty components, which
+		// repeated separators make, and "." components are skipped in both, so the two always agree.
 		size_t fullyQualifiedLength = pathVolumePartLength;
-		for (size_t offset = pathLength, componentCount = 0, componentEraseCount = 0; offset != pathVolumePartLength;)
+		size_t keptComponentCount = 0;
+		size_t unresolvedEraseCount = 0;
+		for (size_t offset = pathLength; offset != pathVolumePartLength;)
 		{
 			size_t componentLength = 0;
 			while (offset - componentLength != pathVolumePartLength && (path[offset - componentLength - 1] != L'\\' && path[offset - componentLength - 1] != L'/'))
@@ -265,24 +269,24 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && path[componentOffset] == L'.')
+			if (!componentLength || (componentLength == 1 && path[componentOffset] == L'.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[componentOffset] == L'.' && path[componentOffset + 1] == L'.')
 			{
-				componentEraseCount++;
+				unresolvedEraseCount++;
 			}
 			else
 			{
-				if (!componentEraseCount)
+				if (!unresolvedEraseCount)
 				{
 					fullyQualifiedLength += componentLength + 1;
-					componentCount++;
+					keptComponentCount++;
 				}
 				else
 				{
-					componentEraseCount--;
+					unresolvedEraseCount--;
 				}
 			}
 			offset -= componentLength;
@@ -290,17 +294,14 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			{
 				offset--;
 			}
-			else
-			{
-				if (componentEraseCount)
-				{
-					return 0;
-				}
-				if (componentCount)
-				{
-					fullyQualifiedLength--;
-				}
-			}
+		}
+		if (unresolvedEraseCount)
+		{
+			return 0;
+		}
+		if (keptComponentCount)
+		{
+			fullyQualifiedLength--;
 		}
 
 		BOOL addExtendedPrefix = FALSE;
@@ -337,9 +338,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && path[componentOffset] == L'.')
+			if (!componentLength || (componentLength == 1 && path[componentOffset] == L'.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[componentOffset] == L'.' && path[componentOffset + 1] == L'.')
 			{
@@ -439,9 +440,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && path[componentOffset] == L'.')
+			if (!componentLength || (componentLength == 1 && path[componentOffset] == L'.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[componentOffset] == L'.' && path[componentOffset + 1] == L'.')
 			{
@@ -464,13 +465,10 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			{
 				offset--;
 			}
-			else
-			{
-				if (relativePathComponentCount)
-				{
-					relativePathLength--;
-				}
-			}
+		}
+		if (relativePathComponentCount)
+		{
+			relativePathLength--;
 		}
 
 		// Get the base Path component count and length after making it fully qualified. Also erase components as required from the relative sub Path
@@ -480,7 +478,8 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 		{
 			return 0;
 		}
-		for (size_t offset = basePathLength, componentEraseCount = relativePathComponentEraseCount; offset != basePathVolumePartLength;)
+		size_t basePathUnresolvedEraseCount = relativePathComponentEraseCount;
+		for (size_t offset = basePathLength; offset != basePathVolumePartLength;)
 		{
 			size_t componentLength = 0;
 			while (offset - componentLength != basePathVolumePartLength && (basePath[offset - componentLength - 1] != L'\\' && basePath[offset - componentLength - 1] != L'/'))
@@ -488,24 +487,24 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && basePath[componentOffset] == L'.')
+			if (!componentLength || (componentLength == 1 && basePath[componentOffset] == L'.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && basePath[componentOffset] == L'.' && basePath[componentOffset + 1] == L'.')
 			{
-				componentEraseCount++;
+				basePathUnresolvedEraseCount++;
 			}
 			else
 			{
-				if (!componentEraseCount)
+				if (!basePathUnresolvedEraseCount)
 				{
 					basePathFullyQualifiedLength += componentLength + 1;
 					basePathComponentCount++;
 				}
 				else
 				{
-					componentEraseCount--;
+					basePathUnresolvedEraseCount--;
 				}
 			}
 			offset -= componentLength;
@@ -513,17 +512,14 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			{
 				offset--;
 			}
-			else
-			{
-				if (componentEraseCount)
-				{
-					return 0;
-				}
-				if (basePathComponentCount)
-				{
-					basePathFullyQualifiedLength--;
-				}
-			}
+		}
+		if (basePathUnresolvedEraseCount)
+		{
+			return 0;
+		}
+		if (basePathComponentCount)
+		{
+			basePathFullyQualifiedLength--;
 		}
 		
 		size_t fullyQualifiedLength = basePathFullyQualifiedLength + ((relativePathLength && (basePathFullyQualifiedLength != basePathVolumePartLength)) ? 1 : 0) + relativePathLength;
@@ -563,9 +559,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && path[componentOffset] == L'.')
+			if (!componentLength || (componentLength == 1 && path[componentOffset] == L'.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[componentOffset] == L'.' && path[componentOffset + 1] == L'.')
 			{
@@ -609,9 +605,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && basePath[componentOffset] == L'.')
+			if (!componentLength || (componentLength == 1 && basePath[componentOffset] == L'.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && basePath[componentOffset] == L'.' && basePath[componentOffset + 1] == L'.')
 			{
@@ -694,9 +690,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirect
 			{
 				componentLength++;
 			}
-			if (componentLength == 1 && path[offset] == L'.')
+			if (!componentLength || (componentLength == 1 && path[offset] == L'.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[offset] == L'.' && path[offset + 1] == L'.')
 			{
@@ -739,9 +735,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirect
 		{
 			componentLength++;
 		}
-		if (componentLength == 1 && path[offset] == L'.')
+		if (!componentLength || (componentLength == 1 && path[offset] == L'.'))
 		{
-			// just skip "." components
+			// just skip empty and "." components
 		}
 		else if (componentLength == 2 && path[offset] == L'.' && path[offset + 1] == L'.')
 		{
@@ -1060,9 +1056,13 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			}
 		}
 
+		// The length is counted exactly as the components are written below: empty components, which
+		// repeated separators make, and "." components are skipped in both, so the two always agree.
 		size_t fullyQualifiedLength = pathVolumePartLength;
 		size_t fullyQualifiedUtf16Length = FlConvertUtf8ToUtf16(pathVolumePartLength, path, 0, 0);
-		for (size_t offset = pathLength, componentCount = 0, componentEraseCount = 0; offset != pathVolumePartLength;)
+		size_t keptComponentCount = 0;
+		size_t unresolvedEraseCount = 0;
+		for (size_t offset = pathLength; offset != pathVolumePartLength;)
 		{
 			size_t componentLength = 0;
 			while (offset - componentLength != pathVolumePartLength && (path[offset - componentLength - 1] != '\\' && path[offset - componentLength - 1] != '/'))
@@ -1070,25 +1070,25 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && path[componentOffset] == '.')
+			if (!componentLength || (componentLength == 1 && path[componentOffset] == '.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[componentOffset] == '.' && path[componentOffset + 1] == '.')
 			{
-				componentEraseCount++;
+				unresolvedEraseCount++;
 			}
 			else
 			{
-				if (!componentEraseCount)
+				if (!unresolvedEraseCount)
 				{
 					fullyQualifiedLength += componentLength + 1;
 					fullyQualifiedUtf16Length += FlConvertUtf8ToUtf16(componentLength, path + componentOffset, 0, 0) + 1;
-					componentCount++;
+					keptComponentCount++;
 				}
 				else
 				{
-					componentEraseCount--;
+					unresolvedEraseCount--;
 				}
 			}
 			offset -= componentLength;
@@ -1096,18 +1096,15 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			{
 				offset--;
 			}
-			else
-			{
-				if (componentEraseCount)
-				{
-					return 0;
-				}
-				if (componentCount)
-				{
-					fullyQualifiedLength--;
-					fullyQualifiedUtf16Length--;
-				}
-			}
+		}
+		if (unresolvedEraseCount)
+		{
+			return 0;
+		}
+		if (keptComponentCount)
+		{
+			fullyQualifiedLength--;
+			fullyQualifiedUtf16Length--;
 		}
 
 		BOOL addExtendedPrefix = FALSE;
@@ -1148,9 +1145,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && path[componentOffset] == '.')
+			if (!componentLength || (componentLength == 1 && path[componentOffset] == '.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[componentOffset] == '.' && path[componentOffset + 1] == '.')
 			{
@@ -1251,9 +1248,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && path[componentOffset] == '.')
+			if (!componentLength || (componentLength == 1 && path[componentOffset] == '.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[componentOffset] == '.' && path[componentOffset + 1] == '.')
 			{
@@ -1277,14 +1274,11 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			{
 				offset--;
 			}
-			else
-			{
-				if (relativePathComponentCount)
-				{
-					relativePathLength--;
-					relativePathUtf16Length--;
-				}
-			}
+		}
+		if (relativePathComponentCount)
+		{
+			relativePathLength--;
+			relativePathUtf16Length--;
 		}
 
 		// Get the base Path component count and length after making it fully qualified. Also erase components as required from the relative sub Path
@@ -1295,7 +1289,8 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 		{
 			return 0;
 		}
-		for (size_t offset = basePathLength, componentEraseCount = relativePathComponentEraseCount; offset != basePathVolumePartLength;)
+		size_t basePathUnresolvedEraseCount = relativePathComponentEraseCount;
+		for (size_t offset = basePathLength; offset != basePathVolumePartLength;)
 		{
 			size_t componentLength = 0;
 			while (offset - componentLength != basePathVolumePartLength && (basePath[offset - componentLength - 1] != '\\' && basePath[offset - componentLength - 1] != '/'))
@@ -1303,17 +1298,17 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && basePath[componentOffset] == '.')
+			if (!componentLength || (componentLength == 1 && basePath[componentOffset] == '.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && basePath[componentOffset] == '.' && basePath[componentOffset + 1] == '.')
 			{
-				componentEraseCount++;
+				basePathUnresolvedEraseCount++;
 			}
 			else
 			{
-				if (!componentEraseCount)
+				if (!basePathUnresolvedEraseCount)
 				{
 					basePathFullyQualifiedLength += componentLength + 1;
 					basePathFullyQualifiedUtf16Length += FlConvertUtf8ToUtf16(componentLength, basePath + componentOffset, 0, 0) + 1;
@@ -1321,7 +1316,7 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				}
 				else
 				{
-					componentEraseCount--;
+					basePathUnresolvedEraseCount--;
 				}
 			}
 			offset -= componentLength;
@@ -1329,18 +1324,15 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			{
 				offset--;
 			}
-			else
-			{
-				if (componentEraseCount)
-				{
-					return 0;
-				}
-				if (basePathComponentCount)
-				{
-					basePathFullyQualifiedLength--;
-					basePathFullyQualifiedUtf16Length--;
-				}
-			}
+		}
+		if (basePathUnresolvedEraseCount)
+		{
+			return 0;
+		}
+		if (basePathComponentCount)
+		{
+			basePathFullyQualifiedLength--;
+			basePathFullyQualifiedUtf16Length--;
 		}
 
 		BOOL addBasePathSeparator = relativePathLength && (basePathFullyQualifiedLength != basePathVolumePartLength);
@@ -1386,9 +1378,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && path[componentOffset] == '.')
+			if (!componentLength || (componentLength == 1 && path[componentOffset] == '.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[componentOffset] == '.' && path[componentOffset + 1] == '.')
 			{
@@ -1432,9 +1424,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 				componentLength++;
 			}
 			size_t componentOffset = offset - componentLength;
-			if (componentLength == 1 && basePath[componentOffset] == '.')
+			if (!componentLength || (componentLength == 1 && basePath[componentOffset] == '.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && basePath[componentOffset] == '.' && basePath[componentOffset + 1] == '.')
 			{
@@ -1517,9 +1509,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirect
 			{
 				componentLength++;
 			}
-			if (componentLength == 1 && path[offset] == '.')
+			if (!componentLength || (componentLength == 1 && path[offset] == '.'))
 			{
-				// just skip "." components
+				// just skip empty and "." components
 			}
 			else if (componentLength == 2 && path[offset] == '.' && path[offset + 1] == '.')
 			{
@@ -1562,9 +1554,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirect
 		{
 			componentLength++;
 		}
-		if (componentLength == 1 && path[offset] == '.')
+		if (!componentLength || (componentLength == 1 && path[offset] == '.'))
 		{
-			// just skip "." components
+			// just skip empty and "." components
 		}
 		else if (componentLength == 2 && path[offset] == '.' && path[offset + 1] == '.')
 		{

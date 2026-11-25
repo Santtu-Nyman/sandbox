@@ -59,6 +59,71 @@ static BOOL FlFilePathEq8(SIZE_T pathLength, const char* actualPath, const char*
 	return pathLength == 0 || memcmp(actualPath, expected, pathLength) == 0;
 }
 
+// Copies size bytes from data to the beginning of a page that directly follows a page that can not
+// be accessed, so that reading anything before the copy faults instead of reading other memory.
+// Writes the address of the allocation, which the caller frees with FlWin32FilePathUtFreeGuardedCopy,
+// to block. Returns NULL on failure.
+static void* FlWin32FilePathUtGuardedCopy(const void* data, size_t size, void** block)
+{
+	SYSTEM_INFO systemInfo;
+	GetSystemInfo(&systemInfo);
+	size_t pageSize = (size_t)systemInfo.dwPageSize;
+	size_t dataPageCount = (size + pageSize - 1) / pageSize;
+	*block = VirtualAlloc(NULL, (1 + dataPageCount + 1) * pageSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	if (*block == NULL)
+	{
+		return NULL;
+	}
+	DWORD oldProtection = 0;
+	if (!VirtualProtect(*block, pageSize, PAGE_NOACCESS, &oldProtection))
+	{
+		(void)VirtualFree(*block, 0, MEM_RELEASE);
+		*block = NULL;
+		return NULL;
+	}
+	void* copy = (unsigned char*)*block + pageSize;
+	memcpy(copy, data, size);
+	return copy;
+}
+
+// Frees an allocation of FlWin32FilePathUtGuardedCopy. block may be NULL.
+static void FlWin32FilePathUtFreeGuardedCopy(void* block)
+{
+	if (block != NULL)
+	{
+		(void)VirtualFree(block, 0, MEM_RELEASE);
+	}
+}
+
+// One case of the tests of empty path components: a path, a base path, and the expected fully
+// qualified path, or NULL when the path is expected to be rejected.
+typedef struct FlWin32FilePathUtEmptyComponentCase
+{
+	const WCHAR* path;
+	const WCHAR* basePath;
+	const WCHAR* expected;
+} FlWin32FilePathUtEmptyComponentCase;
+
+static const FlWin32FilePathUtEmptyComponentCase FL_WIN32_FILE_PATH_UT_EMPTY_COMPONENT_CASES[] =
+{
+	{ L"C:\\foo\\\\", L"", L"C:\\foo" },
+	{ L"C:\\foo\\\\\\", L"", L"C:\\foo" },
+	{ L"C:\\foo\\\\.", L"", L"C:\\foo" },
+	{ L"C:\\foo\\\\.\\", L"", L"C:\\foo" },
+	{ L"C:\\\\foo", L"", L"C:\\foo" },
+	{ L"C:\\foo\\\\bar", L"", L"C:\\foo\\bar" },
+	{ L"C:\\\\", L"", L"C:\\" },
+	{ L"C:\\\\..\\foo", L"", NULL },
+	{ L"C:/foo//", L"", L"C:\\foo" },
+	{ L"\\\\?\\C:\\foo\\\\", L"", L"C:\\foo" },
+	{ L"\\\\server\\share\\foo\\\\", L"", L"\\\\server\\share\\foo" },
+	{ L"\\\\server\\share\\\\foo", L"", L"\\\\server\\share\\foo" },
+	{ L"foo\\\\bar", L"C:\\base", L"C:\\base\\foo\\bar" },
+	{ L"foo\\\\", L"C:\\base\\\\", L"C:\\base\\foo" },
+	{ L"foo", L"C:\\\\base", L"C:\\base\\foo" },
+	{ L"..\\\\foo", L"C:\\base\\\\", L"C:\\foo" }
+};
+
 // ============================================================================
 // FlWin32IsPathFullyQualified
 // ============================================================================
@@ -495,6 +560,47 @@ static void FlWin32FilePathUtGetFullyQualifiedTrailingSep(_Inout_ size_t* testCo
 	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, L"C:\\foo\\bar"), "GetFullyQualified_TrailingSep");
 }
 
+// Repeated separators make empty components, which are dropped like "." components: at the end of
+// the path, after the volume root, before a "." component, and in the base path. The path and the
+// base path are each placed directly after memory that can not be read, so reading before either
+// of them faults. FlWin32GetVolumeDirectoryPath agrees that ".." can not remove an empty component.
+static void FlWin32FilePathUtGetFullyQualifiedEmptyComponents(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_EMPTY_COMPONENT_CASES) / sizeof(FL_WIN32_FILE_PATH_UT_EMPTY_COMPONENT_CASES[0]); i++)
+	{
+		const FlWin32FilePathUtEmptyComponentCase* testCase = &FL_WIN32_FILE_PATH_UT_EMPTY_COMPONENT_CASES[i];
+		SIZE_T pathLength = wcslen(testCase->path);
+		SIZE_T basePathLength = wcslen(testCase->basePath);
+		void* pathBlock = NULL;
+		void* basePathBlock = NULL;
+		const WCHAR* path = (const WCHAR*)FlWin32FilePathUtGuardedCopy(testCase->path, (pathLength + 1) * sizeof(WCHAR), &pathBlock);
+		const WCHAR* basePath = (const WCHAR*)FlWin32FilePathUtGuardedCopy(testCase->basePath, (basePathLength + 1) * sizeof(WCHAR), &basePathBlock);
+		FL_UT_CHECK(path != NULL && basePath != NULL, "GetFullyQualified_EmptyComponentsAllocate");
+		if (path != NULL && basePath != NULL)
+		{
+			WCHAR pathBuffer[MAX_PATH];
+			SIZE_T result = FlWin32GetFullyQualifiedPath(pathLength, path, basePathLength, basePath, MAX_PATH, pathBuffer);
+			if (testCase->expected != NULL)
+			{
+				FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, testCase->expected), "GetFullyQualified_EmptyComponents");
+			}
+			else
+			{
+				FL_UT_CHECK(result == 0, "GetFullyQualified_EmptyComponentsRejected");
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(pathBlock);
+		FlWin32FilePathUtFreeGuardedCopy(basePathBlock);
+	}
+
+	static const WCHAR escapingPath[] = L"C:\\\\..\\foo";
+	static const WCHAR innerEmptyPath[] = L"C:\\foo\\\\bar";
+	WCHAR volumeBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(escapingPath), escapingPath, 0, L"", MAX_PATH, volumeBuffer) == 0, "GetFullyQualified_EmptyComponentsVolumeEscaping");
+	SIZE_T volumeLength = FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(innerEmptyPath), innerEmptyPath, 0, L"", MAX_PATH, volumeBuffer);
+	FL_UT_CHECK(FlFilePathEqW(volumeLength, volumeBuffer, L"C:\\"), "GetFullyQualified_EmptyComponentsVolume");
+}
+
 // A "." component in an absolute path is removed.
 static void FlWin32FilePathUtGetFullyQualifiedDotComponent(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
@@ -869,6 +975,63 @@ static void FlWin32FilePathUtGetFullyQualifiedUtf8TrailingSep(_Inout_ size_t* te
 	char pathBuffer[MAX_PATH];
 	SIZE_T result = FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(path), path, 0, "", MAX_PATH, pathBuffer);
 	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, "C:\\foo\\bar"), "GetFullyQualifiedUtf8_TrailingSep");
+}
+
+// The UTF-8 counterpart of FlWin32FilePathUtGetFullyQualifiedEmptyComponents, with the same cases.
+static void FlWin32FilePathUtGetFullyQualifiedUtf8EmptyComponents(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_EMPTY_COMPONENT_CASES) / sizeof(FL_WIN32_FILE_PATH_UT_EMPTY_COMPONENT_CASES[0]); i++)
+	{
+		const FlWin32FilePathUtEmptyComponentCase* testCase = &FL_WIN32_FILE_PATH_UT_EMPTY_COMPONENT_CASES[i];
+
+		// The cases are ASCII, so each WCHAR becomes one byte.
+		char pathUtf8[MAX_PATH];
+		char basePathUtf8[MAX_PATH];
+		char expectedUtf8[MAX_PATH];
+		SIZE_T pathLength = wcslen(testCase->path);
+		SIZE_T basePathLength = wcslen(testCase->basePath);
+		SIZE_T expectedLength = (testCase->expected != NULL) ? wcslen(testCase->expected) : 0;
+		for (SIZE_T j = 0; j <= pathLength; j++)
+		{
+			pathUtf8[j] = (char)testCase->path[j];
+		}
+		for (SIZE_T j = 0; j <= basePathLength; j++)
+		{
+			basePathUtf8[j] = (char)testCase->basePath[j];
+		}
+		for (SIZE_T j = 0; testCase->expected != NULL && j <= expectedLength; j++)
+		{
+			expectedUtf8[j] = (char)testCase->expected[j];
+		}
+
+		void* pathBlock = NULL;
+		void* basePathBlock = NULL;
+		const char* path = (const char*)FlWin32FilePathUtGuardedCopy(pathUtf8, pathLength + 1, &pathBlock);
+		const char* basePath = (const char*)FlWin32FilePathUtGuardedCopy(basePathUtf8, basePathLength + 1, &basePathBlock);
+		FL_UT_CHECK(path != NULL && basePath != NULL, "GetFullyQualifiedUtf8_EmptyComponentsAllocate");
+		if (path != NULL && basePath != NULL)
+		{
+			char pathBuffer[MAX_PATH];
+			SIZE_T result = FlWin32GetFullyQualifiedPathUtf8(pathLength, path, basePathLength, basePath, MAX_PATH, pathBuffer);
+			if (testCase->expected != NULL)
+			{
+				FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedUtf8), "GetFullyQualifiedUtf8_EmptyComponents");
+			}
+			else
+			{
+				FL_UT_CHECK(result == 0, "GetFullyQualifiedUtf8_EmptyComponentsRejected");
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(pathBlock);
+		FlWin32FilePathUtFreeGuardedCopy(basePathBlock);
+	}
+
+	static const char escapingPath[] = "C:\\\\..\\foo";
+	static const char innerEmptyPath[] = "C:\\foo\\\\bar";
+	char volumeBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(escapingPath), escapingPath, 0, "", MAX_PATH, volumeBuffer) == 0, "GetFullyQualifiedUtf8_EmptyComponentsVolumeEscaping");
+	SIZE_T volumeLength = FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(innerEmptyPath), innerEmptyPath, 0, "", MAX_PATH, volumeBuffer);
+	FL_UT_CHECK(FlFilePathEq8(volumeLength, volumeBuffer, "C:\\"), "GetFullyQualifiedUtf8_EmptyComponentsVolume");
 }
 
 static void FlWin32FilePathUtGetFullyQualifiedUtf8DotComponent(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
@@ -2360,6 +2523,7 @@ void FlWin32FilePathUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 	// FlWin32GetFullyQualifiedPath
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedClean);
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedTrailingSep);
+	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedEmptyComponents);
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedDotComponent);
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedDotDotComponent);
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedForwardSlash);
@@ -2399,6 +2563,7 @@ void FlWin32FilePathUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 	// FlWin32GetFullyQualifiedPathUtf8
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedUtf8Clean);
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedUtf8TrailingSep);
+	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedUtf8EmptyComponents);
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedUtf8DotComponent);
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedUtf8DotDotComponent);
 	FL_UT_RUN_CASE(FlWin32FilePathUtGetFullyQualifiedUtf8ForwardSlash);

@@ -1,0 +1,51 @@
+/*
+	Version resource of the Foundation Library unit test executable.
+
+	The FlApplicationData unit tests read this resource through
+	FlGetApplicationDataDirectoryPathUtf16, so its content is part of what they expect:
+
+		- The resource is language neutral (LANG_NEUTRAL, SUBLANG_NEUTRAL), and so is the
+		  StringTable "000004B0" that holds the expected strings: the CompanyName
+		  "Santtu S. Nyman" and the ProductName "Foundation Library Unit Tests".
+		- The German StringTable "040704B0" holds wrong strings. It comes first in the resource
+		  and is named by the first Translation entry, but the language neutral StringTable is
+		  still the one that is selected.
+
+	The expected application data directory is therefore
+	<LOCALAPPDATA>\Santtu S. Nyman\Foundation Library Unit Tests.
+*/
+
+#include <winnt.rh>
+#include <winver.h>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		BLOCK "040704B0"
+		BEGIN
+			VALUE "LegalCopyright", "Copyright (C) 2026 Santtu S. Nyman"
+			VALUE "CompanyName", "Wrong Company"
+			VALUE "ProductName", "Wrong Product"
+		END
+		BLOCK "000004B0"
+		BEGIN
+			VALUE "LegalCopyright", "Copyright (C) 2026 Santtu S. Nyman"
+			VALUE "CompanyName", "Santtu S. Nyman"
+			VALUE "ProductName", "Foundation Library Unit Tests"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x0407, 0x04B0, 0x0000, 0x04B0
+	END
+END

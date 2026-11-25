@@ -31167,7 +31167,8 @@ const FlHttpUtParsedRequest FlHttpUtParsedRequests[] = {
     "Content-Length: 5\r\n"
     "\r\n"
     "hello, this part is beyond Content-Length" },
-  /* [73] */ { 0, 0, 0, 0, "" },
+  /* Edited 2026-11-23: was { 0, 0, 0, 0 }. An empty buffer is the beginning of a request that has not arrived yet, so it is incomplete. */
+  /* [73] */ { 1, 1, 0, 0, "" },
   /* Edited 2026-11-12: was { 0, 0, 0, 4 }. A buffer of nothing but empty lines may still be followed by a request, so it is incomplete. */
   /* [74] */ { 1, 1, 0, 4, "\r\n"
     "\r\n" },
@@ -32108,7 +32109,8 @@ const FlHttpUtParsedRequest FlHttpUtParsedRequests[] = {
     "0\r\n"
     "\n" },
   /* Edited 2026-11-12: was { 1, 0, 78, 83 }. A CONNECT request has no content, so a non-zero Content-Length is rejected. */
-  /* [213] */ { 0, 0, 0, 83, "CONNECT example.com:443 HTTP/1.1\r\n"
+  /* Edited 2026-11-20: was { 0, 0, 0, 83 }. A CONNECT request is framed like any other request, so its Content-Length body is part of it. Rejecting the invalid body is left to the caller. */
+  /* [213] */ { 1, 0, 83, 83, "CONNECT example.com:443 HTTP/1.1\r\n"
     "Host: example.com:443\r\n"
     "Content-Length: 5\r\n"
     "\r\n"
@@ -34457,7 +34459,8 @@ const FlHttpUtParsedRequest FlHttpUtParsedRequests[] = {
     "\r\n"
     "PROTOCOL-DATA" },
   /* Edited 2026-11-12: was { 1, 0, 87, 102 }. A CONNECT request has no content, so a Transfer-Encoding field is rejected. */
-  /* [325] */ { 0, 0, 0, 102, "CONNECT example.com:443 HTTP/1.1\r\n"
+  /* Edited 2026-11-20: was { 0, 0, 0, 102 }. A CONNECT request is framed like any other request, so its chunked body is part of it. Rejecting the invalid body is left to the caller. */
+  /* [325] */ { 1, 0, 102, 102, "CONNECT example.com:443 HTTP/1.1\r\n"
     "Host: example.com:443\r\n"
     "Transfer-Encoding: chunked\r\n"
     "\r\n"

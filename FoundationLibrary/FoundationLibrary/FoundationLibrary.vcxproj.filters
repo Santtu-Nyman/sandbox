@@ -84,6 +84,33 @@
     <ClInclude Include="include\FlVirtualHeap.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
+    <ClInclude Include="include\FlApplicationData.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlFloatString.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlSha384.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlSha512.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlSha3_256.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlSha3_384.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlSha3_512.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlShake128.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlShake256.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="source\FlCrc32.c">
@@ -185,5 +212,64 @@
     <ClCompile Include="source\FlVirtualHeap.c">
       <Filter>Source Files\source</Filter>
     </ClCompile>
+    <ClCompile Include="source\FlApplicationData.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlApplicationDataUt.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlFloatString.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlFloatStringUt.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlSha384.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlSha384Ut.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlSha512.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlSha512Ut.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlSha3_256.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlSha3_256Ut.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlSha3_384.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlSha3_384Ut.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlSha3_512.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlSha3_512Ut.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlShake128.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlShake128Ut.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlShake256.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlShake256Ut.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="ut\FlUt.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
   </ItemGroup>
 </Project>

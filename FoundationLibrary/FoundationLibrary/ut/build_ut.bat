@@ -3,7 +3,8 @@ setlocal EnableDelayedExpansion
 
 :: ---------------------------------------------------------------------------
 :: Foundation Library unit test build script.
-:: Compiles all library sources and UT sources into a single test executable
+:: Compiles all library sources, UT sources and the UT version resource
+:: (ut\FlUt.rc) into a single test executable
 :: using MSVC x64, then runs it.  Exit code mirrors the test result.
 :: ---------------------------------------------------------------------------
 
@@ -62,9 +63,13 @@ for %%f in (FoundationLibrary\ut\*.c)     do set "SOURCES=!SOURCES! FoundationLi
 ::   /EHs-c-          Disable C++ exception handling
 ::   /D_DEBUG         Debug build define
 ::   /D_CONSOLE       Console subsystem define
+::   /DFL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT
+::                    Compile the double precision functions of FlFloatString
+::                    and their unit tests. It must be defined for every file,
+::                    the library source and its callers alike.
 ::   /I               Include search paths
 
-set CL_FLAGS=/nologo /W3 /WX /sdl /TC /MTd /Zi /EHs-c- /D_DEBUG /D_CONSOLE
+set CL_FLAGS=/nologo /W3 /WX /sdl /TC /MTd /Zi /EHs-c- /D_DEBUG /D_CONSOLE /DFL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT
 set INCLUDES=/I"%BASE_DIR%FoundationLibrary\include" /I"%BASE_DIR%FoundationLibrary\ut"
 set OUT_EXE="%BUILD_DIR%\FlUt.exe"
 set OUT_PDB="%BUILD_DIR%\FlUt.pdb"
@@ -74,7 +79,13 @@ echo !SOURCES!
 
 :: --- Compile and link -------------------------------------------------------
 echo Building unit tests...
-cl %CL_FLAGS% %INCLUDES% %SOURCES% /Fe%OUT_EXE% /Fd%OUT_PDB% /Fo"%BUILD_DIR%\\" /link /SUBSYSTEM:CONSOLE
+rc /nologo /fo "%BUILD_DIR%\FlUt.res" FoundationLibrary\ut\FlUt.rc
+if errorlevel 1 (
+    echo ERROR: Resource compilation failed.
+    popd
+    exit /b 1
+)
+cl %CL_FLAGS% %INCLUDES% %SOURCES% /Fe%OUT_EXE% /Fd%OUT_PDB% /Fo"%BUILD_DIR%\\" /link /SUBSYSTEM:CONSOLE "%BUILD_DIR%\FlUt.res"
 if errorlevel 1 (
     echo ERROR: Build failed.
     popd
