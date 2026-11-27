@@ -6,6 +6,8 @@
 			Initial version.
 		version 0.10.0 2026-11-14
 			Added the permanent commit size parameter to FlVirtualHeapCreate.
+		version 0.11.0 2026-11-26
+			Added FlVirtualHeapAlignedAllocate and FlVirtualHeapAlignedReAllocate.
 
 	License:
 
@@ -185,7 +187,8 @@ _Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtu
 
 		Description:
 			Allocates a block of memory from the given heap.
-			The returned pointer is aligned to FL_VIRTUAL_HEAP_ALIGNMENT bytes.
+			The returned pointer is aligned to FL_VIRTUAL_HEAP_ALIGNMENT bytes. Use
+			FlVirtualHeapAlignedAllocate to allocate memory with a larger alignment.
 			The memory can be freed using FlVirtualHeapFree or reallocated using
 			FlVirtualHeapReAllocate.
 			The memory will be allocated at the lowest possbile address.
@@ -202,6 +205,57 @@ _Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtu
 			memory block. If the function fails the return value is NULL.
 */
 
+_Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapAlignedAllocate(_Inout_ FLVirtualHeap* heap, _In_ size_t size, _In_ size_t alignment);
+/*
+	Procedure:
+			FlVirtualHeapAlignedAllocate
+
+		Description:
+			Allocates a block of memory from the given heap at an address that is a
+			multiple of alignment.
+			If alignment is a power of 2 less than or equal to
+			FL_VIRTUAL_HEAP_ALIGNMENT, the function works exactly like
+			FlVirtualHeapAllocate.
+			For a larger alignment the block is placed at the first suitably aligned address inside
+			a free block of the heap. The space between the start of that free block
+			and the allocated block is returned to the heap as a separate free block
+			that other allocations can use, and the allocated block itself is no
+			larger than FlVirtualHeapAllocate would make it for the same size. When
+			the first aligned address would leave 16 or 32 bytes in front of the
+			block, which is too little for a free block of its own, the next aligned
+			address is used instead.
+			To find the free block, the function first tries the lowest-address free
+			block that is large enough for size. If the alignment does not fit in
+			that block, it uses the lowest-address free block that is large enough for
+			size plus alignment plus 32 bytes, which fits however the block is
+			aligned. Only if there is no such block are all free blocks searched for
+			one the aligned block fits in. Because of this order the block is not
+			always placed at the lowest possible address, but the search stays fast
+			in a fragmented heap. More memory is committed only when no free block
+			can hold the aligned block, and then only as much as the block needs.
+			The memory can be freed using FlVirtualHeapFree or reallocated using
+			FlVirtualHeapAlignedReAllocate.
+
+		Parameters:
+			heap:
+				The heap base address.
+
+			size:
+				The number of bytes to allocate. If zero, the function returns NULL.
+
+			alignment:
+				The required alignment of the returned pointer in bytes. Must be a
+				power of 2 that is less than or equal to heap->allocationGranularity.
+
+		Return:
+			If the function succeeds, the return value is a pointer to the allocated
+			memory block. The pointer is a multiple of alignment and of
+			FL_VIRTUAL_HEAP_ALIGNMENT.
+			If the function fails the return value is NULL. The function fails if size
+			is zero, if alignment is not a power of 2 or is greater than
+			heap->allocationGranularity, or if the heap can not hold the block.
+*/
+
 void FlVirtualHeapFree(_Inout_ FLVirtualHeap* heap, _Pre_maybenull_ _Post_invalid_ void* allocation);
 /*
 	Procedure:
@@ -210,8 +264,9 @@ void FlVirtualHeapFree(_Inout_ FLVirtualHeap* heap, _Pre_maybenull_ _Post_invali
 		Description:
 			Frees a block of memory previously allocated from the given heap.
 			If allocation is NULL the function returns without performing any action.
-			The memory block must have been allocated with FlVirtualHeapAllocate
-			or FlVirtualHeapReAllocate.
+			The memory block must have been allocated with FlVirtualHeapAllocate,
+			FlVirtualHeapAlignedAllocate, FlVirtualHeapReAllocate or
+			FlVirtualHeapAlignedReAllocate.
 
 		Parameters:
 			heap:
@@ -236,6 +291,9 @@ _Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_
 			copies the data and frees the old block.
 			If allocation is NULL the function behaves like FlVirtualHeapAllocate.
 			If size is zero the function frees the block and returns NULL.
+			A block that is moved is only guaranteed to be aligned to
+			FL_VIRTUAL_HEAP_ALIGNMENT bytes. Use FlVirtualHeapAlignedReAllocate to
+			keep a larger alignment.
 			The memory can be freed using FlVirtualHeapFree.
 
 		Parameters:
@@ -252,6 +310,58 @@ _Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_
 			If the function succeeds, the return value is a pointer to the reallocated
 			memory block. If the function fails the return value is NULL and the original
 			allocation remains valid and unchanged.
+*/
+
+_Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapAlignedReAllocate(_Inout_ FLVirtualHeap* heap, _Pre_maybenull_ _Post_invalid_ void* allocation, _In_ size_t size, _In_ size_t alignment);
+/*
+	Procedure:
+			FlVirtualHeapAlignedReAllocate
+
+		Description:
+			Changes the size of a previously allocated memory block and keeps its
+			address a multiple of alignment.
+			If allocation is NULL the function behaves like
+			FlVirtualHeapAlignedAllocate.
+			If size is zero the function frees the block and returns NULL. The
+			alignment is not used in that case, so the block is freed whatever its
+			value is.
+			If alignment is a power of 2 less than or equal to
+			FL_VIRTUAL_HEAP_ALIGNMENT, the function works exactly like
+			FlVirtualHeapReAllocate.
+			For a larger alignment, if the address of the block is already a multiple
+			of alignment, the function first tries to resize the block in place, as
+			FlVirtualHeapReAllocate does. If the address is not a multiple of
+			alignment, or the block can not be resized in place, the function
+			allocates a new block as FlVirtualHeapAlignedAllocate does, copies the
+			data and frees the old block.
+			The memory block may have been allocated with FlVirtualHeapAllocate,
+			FlVirtualHeapAlignedAllocate, FlVirtualHeapReAllocate or
+			FlVirtualHeapAlignedReAllocate, with any alignment.
+			The memory can be freed using FlVirtualHeapFree.
+
+		Parameters:
+			heap:
+				The heap base address.
+
+			allocation:
+				A pointer to the memory block to be reallocated. May be NULL.
+
+			size:
+				The number of bytes to allocate.
+
+			alignment:
+				The required alignment of the returned pointer in bytes. Must be a
+				power of 2 that is less than or equal to heap->allocationGranularity.
+
+		Return:
+			If the function succeeds, the return value is a pointer to the reallocated
+			memory block. The pointer is a multiple of alignment and of
+			FL_VIRTUAL_HEAP_ALIGNMENT.
+			If size is zero the function frees the block and returns NULL.
+			If the function fails the return value is NULL and the original allocation
+			remains valid and unchanged. The function fails if alignment is not a
+			power of 2 or is greater than heap->allocationGranularity, or if the heap
+			can not hold the block.
 */
 
 int FlVirtualHeapValidate(_In_ FLVirtualHeap* heap);

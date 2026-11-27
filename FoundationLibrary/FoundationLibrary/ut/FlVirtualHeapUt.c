@@ -29,9 +29,10 @@
 	Description:
 
 		Unit tests for FlVirtualHeapCreate, FlVirtualHeapAllocate,
-		FlVirtualHeapFree, FlVirtualHeapReAllocate, and FlVirtualHeapValidate.
+		FlVirtualHeapAlignedAllocate, FlVirtualHeapFree, FlVirtualHeapReAllocate,
+		FlVirtualHeapAlignedReAllocate, and FlVirtualHeapValidate.
 
-		Tests use only the public API (FLVirtualHeap* and the six functions).
+		Tests use only the public API (FLVirtualHeap* and the eight functions).
 		The capacity-limit and commit/decommit tests additionally read
 		heap->regionReservedSize and heap->regionCommittedSize, which are
 		members of the public FLVirtualHeap struct.
@@ -3516,6 +3517,1126 @@ static void FlVirtualHeapUtPermanentCommitFuzz(_Inout_ size_t* testCount, _Inout
 #undef FL_VIRTUAL_HEAP_UT_PERMANENT_EPILOGUE_SIZE
 
 // ---------------------------------------------------------------------------
+// Aligned allocation
+// ---------------------------------------------------------------------------
+//
+// Tests for FlVirtualHeapAlignedAllocate and FlVirtualHeapAlignedReAllocate.
+// Several tests compute exact expected addresses from the heap base, using the
+// block format documented in FlVirtualHeap.c: the first block starts right
+// after the heap descriptor, every block has an 8-byte header directly in
+// front of its payload, a block is at least 48 bytes, and the epilogue takes
+// the last 8 bytes of the committed region. A heap created with
+// FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE is exactly one allocation-granularity
+// unit and fully committed from the start, so it can not grow.
+
+// Must match the constants documented in FlVirtualHeap.c.
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE    ((size_t)8)
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_EPILOGUE_SIZE  ((size_t)8)
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_MIN_BLOCK_SIZE ((size_t)48)
+
+// Offset of the first block from the heap base, and of its payload.
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_BLOCK_OFFSET   sizeof(FLVirtualHeap)
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET (FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_BLOCK_OFFSET + FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE)
+
+// Size, in allocation-granularity units, of the heaps that need room to grow.
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_HEAP_UNITS ((size_t)4)
+
+// Returns non-zero if pointer is not NULL and is a multiple of alignment.
+static int FlVirtualHeapUtIsAlignedTo(_In_opt_ const void* pointer, size_t alignment)
+{
+	return pointer != NULL && ((uintptr_t)pointer & (uintptr_t)(alignment - 1)) == 0;
+}
+
+// Returns the address offset bytes past the heap base.
+static uint8_t* FlVirtualHeapUtAlignedHeapAddress(_In_ FLVirtualHeap* heap, size_t offset)
+{
+	return (uint8_t*)heap + offset;
+}
+
+// Returns the payload size whose block is exactly blockSize bytes. blockSize
+// must be a multiple of FL_VIRTUAL_HEAP_ALIGNMENT and at least the minimum
+// block size.
+static size_t FlVirtualHeapUtAlignedPayloadForBlock(size_t blockSize)
+{
+	return blockSize - FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE;
+}
+
+// Returns non-zero if both aligned functions reject alignment: allocating and
+// reallocating NULL return NULL, and reallocating block returns NULL, which
+// leaves block allocated.
+static int FlVirtualHeapUtAlignedRejects(_Inout_ FLVirtualHeap* heap, _Inout_ void* block, size_t alignment)
+{
+	return FlVirtualHeapAlignedAllocate(heap, 64, alignment) == NULL &&
+		FlVirtualHeapAlignedReAllocate(heap, NULL, 64, alignment) == NULL &&
+		FlVirtualHeapAlignedReAllocate(heap, block, 200, alignment) == NULL;
+}
+
+// Alignments that are zero, not a power of 2, or larger than the allocation
+// granularity are rejected by both functions without any other effect: the
+// heap commits nothing, and a block passed to FlVirtualHeapAlignedReAllocate
+// stays allocated with its data intact. Size zero still frees the block,
+// because freeing does not use the alignment.
+static void FlVirtualHeapUtAlignedInvalidAlignment(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedInvalidAlignment: create");
+	if (!heap)
+	{
+		return;
+	}
+
+	const size_t payloadSize = 100;
+	uint8_t* block = (uint8_t*)FlVirtualHeapAllocate(heap, payloadSize);
+	FL_UT_CHECK(block != NULL, "FlVirtualHeapUtAlignedInvalidAlignment: alloc");
+	if (!block)
+	{
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+	memset(block, 0xA5, payloadSize);
+	size_t committedSize = heap->regionCommittedSize;
+
+	static const size_t invalidAlignments[] = { 0, 3, 24, 48, 100, (SIZE_MAX >> 1) + 1, SIZE_MAX };
+	int allRejected = 1;
+	for (size_t n = sizeof(invalidAlignments) / sizeof(invalidAlignments[0]), i = 0; i < n; i++)
+	{
+		if (!FlVirtualHeapUtAlignedRejects(heap, block, invalidAlignments[i]))
+		{
+			allRejected = 0;
+		}
+	}
+	FL_UT_CHECK(allRejected, "FlVirtualHeapUtAlignedInvalidAlignment: zero, non-power-of-2 and huge alignments rejected");
+	FL_UT_CHECK(FlVirtualHeapUtAlignedRejects(heap, block, 2 * heap->allocationGranularity),
+		"FlVirtualHeapUtAlignedInvalidAlignment: alignment above the allocation granularity rejected");
+	FL_UT_CHECK(heap->regionCommittedSize == committedSize, "FlVirtualHeapUtAlignedInvalidAlignment: nothing committed");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentIsFilled(block, payloadSize, 0xA5), "FlVirtualHeapUtAlignedInvalidAlignment: block data intact");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedInvalidAlignment: validate after rejected calls");
+
+	void* result = FlVirtualHeapAlignedReAllocate(heap, block, 0, 3);
+	FL_UT_CHECK(result == NULL, "FlVirtualHeapUtAlignedInvalidAlignment: size zero returns NULL");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedInvalidAlignment: validate after size zero");
+
+	void* reused = FlVirtualHeapAllocate(heap, payloadSize);
+	FL_UT_CHECK(reused == block, "FlVirtualHeapUtAlignedInvalidAlignment: size zero freed the block");
+	FlVirtualHeapFree(heap, reused);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedInvalidAlignment: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_SLOT_COUNT 24
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_OP_COUNT   600
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_MAX_SIZE   3000
+
+// Returns the offset of pointer from the heap base, or SIZE_MAX for NULL.
+static size_t FlVirtualHeapUtAlignedOffset(_In_ const FLVirtualHeap* heap, _In_opt_ const void* pointer)
+{
+	return pointer ? (size_t)((uintptr_t)pointer - (uintptr_t)heap) : SIZE_MAX;
+}
+
+// With an alignment of 1, 2, 4, 8 or 16 the aligned functions must behave
+// exactly like the regular ones. Two heaps of the same size run the same
+// random sequence of allocations, reallocations (from NULL, to zero, growing
+// and shrinking) and frees, one through the regular API and one through the
+// aligned API. Every result must land at the same offset from its heap base,
+// and both heaps must commit the same amount of memory throughout.
+static void FlVirtualHeapUtAlignedSmallAlignmentMatchesRegular(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* regularHeap = NULL;
+	FLVirtualHeap* alignedHeap = NULL;
+	FlVirtualHeapCreate(&regularHeap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FlVirtualHeapCreate(&alignedHeap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(regularHeap != NULL && alignedHeap != NULL, "FlVirtualHeapUtAlignedSmallAlignmentMatchesRegular: create");
+	if (!regularHeap || !alignedHeap)
+	{
+		if (regularHeap)
+		{
+			FlVirtualHeapDelete(regularHeap);
+		}
+		if (alignedHeap)
+		{
+			FlVirtualHeapDelete(alignedHeap);
+		}
+		return;
+	}
+
+	static const size_t smallAlignments[] = { 1, 2, 4, 8, 16 };
+	void* regularSlots[FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_SLOT_COUNT];
+	void* alignedSlots[FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_SLOT_COUNT];
+	memset(regularSlots, 0, sizeof(regularSlots));
+	memset(alignedSlots, 0, sizeof(alignedSlots));
+	uint32_t rngState = 0x5EED1234;
+	int allMatch = 1;
+	int allValid = 1;
+
+	for (size_t operation = 0; operation < FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_OP_COUNT; operation++)
+	{
+		size_t slot = (size_t)(FlVirtualHeapUtLcg(&rngState) % FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_SLOT_COUNT);
+		uint32_t kind = FlVirtualHeapUtLcg(&rngState) % 3;
+		size_t alignment = smallAlignments[FlVirtualHeapUtLcg(&rngState) % (sizeof(smallAlignments) / sizeof(smallAlignments[0]))];
+		size_t size = (FlVirtualHeapUtLcg(&rngState) % 8 == 0) ? 0 : (size_t)(FlVirtualHeapUtLcg(&rngState) % FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_MAX_SIZE) + 1;
+
+		void* regularResult;
+		void* alignedResult;
+		if (kind == 0)
+		{
+			FlVirtualHeapFree(regularHeap, regularSlots[slot]);
+			FlVirtualHeapFree(alignedHeap, alignedSlots[slot]);
+			regularResult = FlVirtualHeapAllocate(regularHeap, size);
+			alignedResult = FlVirtualHeapAlignedAllocate(alignedHeap, size, alignment);
+			regularSlots[slot] = regularResult;
+			alignedSlots[slot] = alignedResult;
+		}
+		else if (kind == 1)
+		{
+			FlVirtualHeapFree(regularHeap, regularSlots[slot]);
+			FlVirtualHeapFree(alignedHeap, alignedSlots[slot]);
+			regularResult = NULL;
+			alignedResult = NULL;
+			regularSlots[slot] = NULL;
+			alignedSlots[slot] = NULL;
+		}
+		else
+		{
+			regularResult = FlVirtualHeapReAllocate(regularHeap, regularSlots[slot], size);
+			alignedResult = FlVirtualHeapAlignedReAllocate(alignedHeap, alignedSlots[slot], size, alignment);
+			// NULL for a non-zero size is a failure that leaves the block
+			// allocated; for size zero the block has been freed.
+			if (regularResult || !size)
+			{
+				regularSlots[slot] = regularResult;
+			}
+			if (alignedResult || !size)
+			{
+				alignedSlots[slot] = alignedResult;
+			}
+		}
+
+		if (FlVirtualHeapUtAlignedOffset(regularHeap, regularResult) != FlVirtualHeapUtAlignedOffset(alignedHeap, alignedResult) ||
+			regularHeap->regionCommittedSize != alignedHeap->regionCommittedSize)
+		{
+			allMatch = 0;
+		}
+		if (!FlVirtualHeapValidate(regularHeap) || !FlVirtualHeapValidate(alignedHeap))
+		{
+			allValid = 0;
+		}
+	}
+
+	for (size_t slot = 0; slot < FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_SLOT_COUNT; slot++)
+	{
+		if (FlVirtualHeapUtAlignedOffset(regularHeap, regularSlots[slot]) != FlVirtualHeapUtAlignedOffset(alignedHeap, alignedSlots[slot]))
+		{
+			allMatch = 0;
+		}
+		FlVirtualHeapFree(regularHeap, regularSlots[slot]);
+		FlVirtualHeapFree(alignedHeap, alignedSlots[slot]);
+	}
+
+	FL_UT_CHECK(allMatch, "FlVirtualHeapUtAlignedSmallAlignmentMatchesRegular: same offsets and committed sizes as the regular API");
+	FL_UT_CHECK(allValid, "FlVirtualHeapUtAlignedSmallAlignmentMatchesRegular: both heaps valid after every operation");
+	FL_UT_CHECK(FlVirtualHeapValidate(regularHeap) && FlVirtualHeapValidate(alignedHeap), "FlVirtualHeapUtAlignedSmallAlignmentMatchesRegular: final validate");
+	FlVirtualHeapDelete(regularHeap);
+	FlVirtualHeapDelete(alignedHeap);
+}
+
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_SLOT_COUNT
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_OP_COUNT
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_TWIN_MAX_SIZE
+
+// Every power-of-2 alignment from 32 up to the allocation granularity yields
+// an aligned, writable block for small and large sizes. Each block is freed
+// again, which must merge it with the free space around it, so afterwards the
+// heap is one free block and the next allocation lands at the first payload.
+static void FlVirtualHeapUtAlignedEveryPowerOfTwo(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtAlignedEveryPowerOfTwo: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_ALIGNED_HEAP_UNITS * allocationGranularity, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedEveryPowerOfTwo: create");
+	if (!heap)
+	{
+		return;
+	}
+
+	static const size_t testSizes[] = { 1, 15, 16, 17, 40, 41, 100, 4096 };
+	int allAligned = 1;
+	int allWritable = 1;
+	int allValid = 1;
+	for (size_t alignment = 2 * (size_t)FL_VIRTUAL_HEAP_ALIGNMENT; alignment <= allocationGranularity; alignment <<= 1)
+	{
+		for (size_t n = sizeof(testSizes) / sizeof(testSizes[0]), i = 0; i < n; i++)
+		{
+			size_t size = testSizes[i];
+			uint8_t* allocation = (uint8_t*)FlVirtualHeapAlignedAllocate(heap, size, alignment);
+			if (!FlVirtualHeapUtIsAlignedTo(allocation, alignment))
+			{
+				allAligned = 0;
+			}
+			if (allocation)
+			{
+				memset(allocation, 0x5A, size);
+				if (!FlVirtualHeapUtPermanentIsFilled(allocation, size, 0x5A))
+				{
+					allWritable = 0;
+				}
+				FlVirtualHeapFree(heap, allocation);
+			}
+			if (!FlVirtualHeapValidate(heap))
+			{
+				allValid = 0;
+			}
+		}
+	}
+	FL_UT_CHECK(allAligned, "FlVirtualHeapUtAlignedEveryPowerOfTwo: every allocation succeeded and is aligned");
+	FL_UT_CHECK(allWritable, "FlVirtualHeapUtAlignedEveryPowerOfTwo: every allocation writable");
+	FL_UT_CHECK(allValid, "FlVirtualHeapUtAlignedEveryPowerOfTwo: valid after every operation");
+
+	void* allocation = FlVirtualHeapAllocate(heap, 64);
+	FL_UT_CHECK(allocation == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+		"FlVirtualHeapUtAlignedEveryPowerOfTwo: heap is one free block again after the frees");
+	FlVirtualHeapFree(heap, allocation);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedEveryPowerOfTwo: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+typedef struct FLVirtualHeapUtAlignedLayoutCase
+{
+	size_t alignment;
+	size_t payloadOffset;
+} FLVirtualHeapUtAlignedLayoutCase;
+
+// In a fresh heap the first block's payload is at offset 48. The first payload
+// aligned to 32 would leave only 16 bytes in front of the block, so the block
+// moves on to offset 96 behind a 48-byte free block. Alignments 64 and 128
+// both end up at offset 128 behind an 80-byte free block, and alignment 4096
+// leaves a 4048-byte free block. The leading free block must be usable: an
+// allocation of exactly its size fills it at offset 48, and the next small
+// allocation lands right after the aligned block.
+static void FlVirtualHeapUtAlignedLeadingSpaceLayout(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const FLVirtualHeapUtAlignedLayoutCase layoutCases[] =
+	{
+		{ 32, 96 },
+		{ 64, 128 },
+		{ 128, 128 },
+		{ 4096, 4096 }
+	};
+	const size_t alignedPayloadSize = 100;
+	const size_t alignedBlockSize = 112; // max(round_up(100 + 8, 16), 48)
+
+	for (size_t n = sizeof(layoutCases) / sizeof(layoutCases[0]), i = 0; i < n; i++)
+	{
+		FLVirtualHeap* heap = NULL;
+		FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+		FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedLeadingSpaceLayout: create");
+		if (!heap)
+		{
+			continue;
+		}
+
+		uint8_t* aligned = (uint8_t*)FlVirtualHeapAlignedAllocate(heap, alignedPayloadSize, layoutCases[i].alignment);
+		FL_UT_CHECK(aligned == FlVirtualHeapUtAlignedHeapAddress(heap, layoutCases[i].payloadOffset),
+			"FlVirtualHeapUtAlignedLeadingSpaceLayout: aligned block at the expected offset");
+
+		size_t leadingBlockSize = layoutCases[i].payloadOffset - FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET;
+		void* leading = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(leadingBlockSize));
+		FL_UT_CHECK(leading == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+			"FlVirtualHeapUtAlignedLeadingSpaceLayout: leading free block filled exactly");
+
+		void* next = FlVirtualHeapAllocate(heap, 1);
+		FL_UT_CHECK(aligned != NULL && next == aligned + alignedBlockSize,
+			"FlVirtualHeapUtAlignedLeadingSpaceLayout: next allocation follows the aligned block");
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedLeadingSpaceLayout: validate");
+
+		FlVirtualHeapFree(heap, leading);
+		FlVirtualHeapFree(heap, aligned);
+		FlVirtualHeapFree(heap, next);
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedLeadingSpaceLayout: final validate");
+		FlVirtualHeapDelete(heap);
+	}
+}
+
+// Freeing an aligned block merges it back with the free block in front of it.
+// Allocating the same aligned size again finds that merged block first, and
+// the alignment fits in it, so the block comes back at the same address with
+// the same leading free block in front of it.
+static void FlVirtualHeapUtAlignedReusesFreedAlignedBlock(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedReusesFreedAlignedBlock: create");
+	if (!heap)
+	{
+		return;
+	}
+
+	const size_t alignment = 256;
+	const size_t payloadSize = 1000;
+	uint8_t* first = (uint8_t*)FlVirtualHeapAlignedAllocate(heap, payloadSize, alignment);
+	FL_UT_CHECK(first == FlVirtualHeapUtAlignedHeapAddress(heap, alignment), "FlVirtualHeapUtAlignedReusesFreedAlignedBlock: first block at offset 256");
+
+	// Too large for the 208-byte leading free block, so it lands right after
+	// the aligned block and keeps it from merging forward when it is freed.
+	void* separator = FlVirtualHeapAllocate(heap, 300);
+	FL_UT_CHECK(first != NULL && (uint8_t*)separator > first, "FlVirtualHeapUtAlignedReusesFreedAlignedBlock: separator after the aligned block");
+
+	FlVirtualHeapFree(heap, first);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReusesFreedAlignedBlock: validate after free");
+
+	void* second = FlVirtualHeapAlignedAllocate(heap, payloadSize, alignment);
+	FL_UT_CHECK(second == first, "FlVirtualHeapUtAlignedReusesFreedAlignedBlock: same address again");
+
+	void* leading = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(alignment - FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET));
+	FL_UT_CHECK(leading == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+		"FlVirtualHeapUtAlignedReusesFreedAlignedBlock: leading free block restored");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReusesFreedAlignedBlock: validate");
+
+	FlVirtualHeapFree(heap, leading);
+	FlVirtualHeapFree(heap, second);
+	FlVirtualHeapFree(heap, separator);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReusesFreedAlignedBlock: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// The lowest free block that is large enough for the size can be too small
+// once the alignment is added. The allocation then goes to the lowest free
+// block that fits however it is aligned, and the skipped block stays free.
+static void FlVirtualHeapUtAlignedSkipsMisalignedLowestBlock(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedSkipsMisalignedLowestBlock: create");
+	if (!heap)
+	{
+		return;
+	}
+
+	const size_t alignment = 4096;
+	const size_t holeBlockSize = 4048;
+	const size_t payloadSize = FlVirtualHeapUtAlignedPayloadForBlock(holeBlockSize);
+
+	// Layout, as block offsets from the heap base:
+	//   [40, 4088)    hole, payload at 48, the same block size the request needs
+	//   [4088, 4136)  separator
+	//   [4136, end)   free, first payload aligned to 4096 at offset 8192
+	void* hole = FlVirtualHeapAllocate(heap, payloadSize);
+	void* separator = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(FL_VIRTUAL_HEAP_UT_ALIGNED_MIN_BLOCK_SIZE));
+	size_t separatorPayloadOffset = FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET + holeBlockSize;
+	FL_UT_CHECK(hole == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET) &&
+		separator == FlVirtualHeapUtAlignedHeapAddress(heap, separatorPayloadOffset),
+		"FlVirtualHeapUtAlignedSkipsMisalignedLowestBlock: layout as expected");
+	FlVirtualHeapFree(heap, hole);
+
+	void* aligned = FlVirtualHeapAlignedAllocate(heap, payloadSize, alignment);
+	FL_UT_CHECK(aligned == FlVirtualHeapUtAlignedHeapAddress(heap, 2 * alignment),
+		"FlVirtualHeapUtAlignedSkipsMisalignedLowestBlock: placed behind the separator");
+
+	void* reused = FlVirtualHeapAllocate(heap, payloadSize);
+	FL_UT_CHECK(reused == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+		"FlVirtualHeapUtAlignedSkipsMisalignedLowestBlock: skipped hole still free");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedSkipsMisalignedLowestBlock: validate");
+
+	FlVirtualHeapFree(heap, reused);
+	FlVirtualHeapFree(heap, aligned);
+	FlVirtualHeapFree(heap, separator);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedSkipsMisalignedLowestBlock: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// In a full heap that can not grow, the only free blocks large enough for the
+// size are a misaligned hole at the start of the heap and a hole whose payload
+// is already aligned. The lowest block that is large enough does not fit the
+// alignment, and no block is large enough for any alignment, so only the
+// search of all free blocks finds the aligned hole. The allocation must land
+// there without committing memory, and a request one byte larger must fail.
+static void FlVirtualHeapUtAlignedFindsOnlyFittingHole(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedFindsOnlyFittingHole: create");
+	if (!heap)
+	{
+		return;
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == heap->regionReservedSize, "FlVirtualHeapUtAlignedFindsOnlyFittingHole: heap can not grow");
+
+	const size_t alignment = 8192;
+	const size_t holeBlockSize = 4048;
+	const size_t holePayloadSize = FlVirtualHeapUtAlignedPayloadForBlock(holeBlockSize);
+
+	// Layout, as block offsets from the heap base:
+	//   [40, 4088)     misaligned hole
+	//   [4088, 8184)   separator
+	//   [8184, 12232)  aligned hole, payload at 8192
+	//   [12232, end)   filler up to the epilogue
+	size_t separatorBlockOffset = FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_BLOCK_OFFSET + holeBlockSize;
+	size_t alignedBlockOffset = alignment - FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE;
+	size_t fillerBlockOffset = alignedBlockOffset + holeBlockSize;
+	size_t fillerBlockSize = heap->regionReservedSize - FL_VIRTUAL_HEAP_UT_ALIGNED_EPILOGUE_SIZE - fillerBlockOffset;
+
+	void* aligned = FlVirtualHeapAlignedAllocate(heap, holePayloadSize, alignment);
+	void* misaligned = FlVirtualHeapAllocate(heap, holePayloadSize);
+	void* separator = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(alignedBlockOffset - separatorBlockOffset));
+	void* filler = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(fillerBlockSize));
+	FL_UT_CHECK(aligned == FlVirtualHeapUtAlignedHeapAddress(heap, alignment) &&
+		misaligned == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET) &&
+		separator == FlVirtualHeapUtAlignedHeapAddress(heap, separatorBlockOffset + FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE) &&
+		filler == FlVirtualHeapUtAlignedHeapAddress(heap, fillerBlockOffset + FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE),
+		"FlVirtualHeapUtAlignedFindsOnlyFittingHole: layout as expected");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFindsOnlyFittingHole: validate while full");
+	if (!aligned || !misaligned || !separator || !filler)
+	{
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+
+	FlVirtualHeapFree(heap, misaligned);
+	FlVirtualHeapFree(heap, aligned);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFindsOnlyFittingHole: validate with two holes");
+	size_t committedSize = heap->regionCommittedSize;
+
+	void* refill = FlVirtualHeapAlignedAllocate(heap, holePayloadSize, alignment);
+	FL_UT_CHECK(refill == FlVirtualHeapUtAlignedHeapAddress(heap, alignment), "FlVirtualHeapUtAlignedFindsOnlyFittingHole: aligned hole found");
+	FL_UT_CHECK(heap->regionCommittedSize == committedSize, "FlVirtualHeapUtAlignedFindsOnlyFittingHole: nothing committed");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFindsOnlyFittingHole: validate after refill");
+
+	void* tooLarge = FlVirtualHeapAlignedAllocate(heap, holePayloadSize + 1, alignment);
+	FL_UT_CHECK(tooLarge == NULL, "FlVirtualHeapUtAlignedFindsOnlyFittingHole: one byte more does not fit");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFindsOnlyFittingHole: validate after failure");
+
+	FlVirtualHeapFree(heap, refill);
+	FlVirtualHeapFree(heap, separator);
+	FlVirtualHeapFree(heap, filler);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFindsOnlyFittingHole: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// An aligned block that ends exactly at the epilogue fills the heap together
+// with the free block in front of it. Both can be allocated, after which
+// nothing else fits. Freeing them restores a single free block that holds a
+// full-size regular allocation.
+static void FlVirtualHeapUtAlignedFillsHeapExactly(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedFillsHeapExactly: create");
+	if (!heap)
+	{
+		return;
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == heap->regionReservedSize, "FlVirtualHeapUtAlignedFillsHeapExactly: heap can not grow");
+
+	const size_t alignment = 4096;
+	size_t epilogueOffset = heap->regionReservedSize - FL_VIRTUAL_HEAP_UT_ALIGNED_EPILOGUE_SIZE;
+	size_t alignedBlockOffset = alignment - FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE;
+	size_t leadingBlockSize = alignedBlockOffset - FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_BLOCK_OFFSET;
+
+	void* aligned = FlVirtualHeapAlignedAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(epilogueOffset - alignedBlockOffset), alignment);
+	FL_UT_CHECK(aligned == FlVirtualHeapUtAlignedHeapAddress(heap, alignment), "FlVirtualHeapUtAlignedFillsHeapExactly: aligned block up to the epilogue");
+	void* leading = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(leadingBlockSize));
+	FL_UT_CHECK(leading == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+		"FlVirtualHeapUtAlignedFillsHeapExactly: leading free block filled");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFillsHeapExactly: validate while full");
+
+	FL_UT_CHECK(FlVirtualHeapAllocate(heap, 1) == NULL, "FlVirtualHeapUtAlignedFillsHeapExactly: regular alloc fails when full");
+	FL_UT_CHECK(FlVirtualHeapAlignedAllocate(heap, 1, 2 * (size_t)FL_VIRTUAL_HEAP_ALIGNMENT) == NULL,
+		"FlVirtualHeapUtAlignedFillsHeapExactly: aligned alloc fails when full");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFillsHeapExactly: validate after failures");
+
+	FlVirtualHeapFree(heap, aligned);
+	FlVirtualHeapFree(heap, leading);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFillsHeapExactly: validate after free");
+
+	void* full = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(epilogueOffset - FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_BLOCK_OFFSET));
+	FL_UT_CHECK(full == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+		"FlVirtualHeapUtAlignedFillsHeapExactly: full-size allocation fits after free");
+	FlVirtualHeapFree(heap, full);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedFillsHeapExactly: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// An aligned allocation commits memory only when no free block can hold it,
+// and then only up to the end of the aligned block. A block that exactly fits
+// the initially committed unit behind its leading free block commits nothing.
+// A block of one unit whose payload is aligned to the start of the second unit
+// commits exactly two units in total, where growing by the size plus the
+// largest possible leading space would have committed three.
+static void FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_ALIGNED_HEAP_UNITS * allocationGranularity, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: create");
+	if (!heap)
+	{
+		return;
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == allocationGranularity, "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: one unit committed at create");
+
+	const size_t alignment = 4096;
+	size_t initialEpilogueOffset = allocationGranularity - FL_VIRTUAL_HEAP_UT_ALIGNED_EPILOGUE_SIZE;
+	size_t exactBlockSize = initialEpilogueOffset - (alignment - FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE);
+
+	void* exact = FlVirtualHeapAlignedAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(exactBlockSize), alignment);
+	FL_UT_CHECK(exact == FlVirtualHeapUtAlignedHeapAddress(heap, alignment), "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: exact fit placed");
+	FL_UT_CHECK(heap->regionCommittedSize == allocationGranularity, "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: exact fit commits nothing");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: validate after exact fit");
+	FlVirtualHeapFree(heap, exact);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: validate after free");
+
+	// Leaves a 4048-byte free block at the end of the first unit. Its payload
+	// would need 4048 more bytes to reach the next aligned address, which is
+	// the start of the second unit.
+	void* filler = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(exactBlockSize));
+	FL_UT_CHECK(filler == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+		"FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: filler placed");
+
+	void* grown = FlVirtualHeapAlignedAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(allocationGranularity), alignment);
+	FL_UT_CHECK(grown == FlVirtualHeapUtAlignedHeapAddress(heap, allocationGranularity),
+		"FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: block placed at the start of the second unit");
+	FL_UT_CHECK(heap->regionCommittedSize == 2 * allocationGranularity,
+		"FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: growth commits only up to the end of the block");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: validate after growth");
+
+	FlVirtualHeapFree(heap, grown);
+	FlVirtualHeapFree(heap, filler);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// An alignment equal to the allocation granularity is valid. In a heap of one
+// unit no such block can exist, because the only granularity-aligned address
+// in it is the heap base, which holds the heap descriptor, so the call must
+// fail without committing anything. In a larger heap the block lands at the
+// start of the second unit.
+static void FlVirtualHeapUtAlignedGranularityAlignment(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtAlignedGranularityAlignment: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+
+	FLVirtualHeap* smallHeap = NULL;
+	FlVirtualHeapCreate(&smallHeap, allocationGranularity, 0);
+	FL_UT_CHECK(smallHeap != NULL, "FlVirtualHeapUtAlignedGranularityAlignment: create one-unit heap");
+	if (smallHeap)
+	{
+		size_t committedSize = smallHeap->regionCommittedSize;
+		void* allocation = FlVirtualHeapAlignedAllocate(smallHeap, 1, allocationGranularity);
+		FL_UT_CHECK(allocation == NULL, "FlVirtualHeapUtAlignedGranularityAlignment: impossible in a one-unit heap");
+		FL_UT_CHECK(smallHeap->regionCommittedSize == committedSize, "FlVirtualHeapUtAlignedGranularityAlignment: nothing committed");
+		FL_UT_CHECK(FlVirtualHeapValidate(smallHeap), "FlVirtualHeapUtAlignedGranularityAlignment: one-unit heap valid");
+		FlVirtualHeapDelete(smallHeap);
+	}
+
+	FLVirtualHeap* largeHeap = NULL;
+	FlVirtualHeapCreate(&largeHeap, FL_VIRTUAL_HEAP_UT_ALIGNED_HEAP_UNITS * allocationGranularity, 0);
+	FL_UT_CHECK(largeHeap != NULL, "FlVirtualHeapUtAlignedGranularityAlignment: create larger heap");
+	if (largeHeap)
+	{
+		void* allocation = FlVirtualHeapAlignedAllocate(largeHeap, 1, allocationGranularity);
+		FL_UT_CHECK(allocation == FlVirtualHeapUtAlignedHeapAddress(largeHeap, allocationGranularity),
+			"FlVirtualHeapUtAlignedGranularityAlignment: placed at the start of the second unit");
+		FL_UT_CHECK(FlVirtualHeapValidate(largeHeap), "FlVirtualHeapUtAlignedGranularityAlignment: validate after alloc");
+		FlVirtualHeapFree(largeHeap, allocation);
+		FL_UT_CHECK(FlVirtualHeapValidate(largeHeap), "FlVirtualHeapUtAlignedGranularityAlignment: final validate");
+		FlVirtualHeapDelete(largeHeap);
+	}
+}
+
+// Sizes too large to hold their alignment padding without overflow are
+// rejected, at the limit, just above it and at SIZE_MAX, without disturbing
+// the heap or an existing block. A misaligned and an aligned block cover both
+// the move path and the in-place path of the reallocation.
+static void FlVirtualHeapUtAlignedSizeOverflow(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedSizeOverflow: create");
+	if (!heap)
+	{
+		return;
+	}
+
+	const size_t alignment = 64;
+	// Largest size the aligned functions accept for this alignment: the limit
+	// of the regular functions minus the largest possible leading free block.
+	const size_t sizeLimit = SIZE_MAX - FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE - ((size_t)FL_VIRTUAL_HEAP_ALIGNMENT - 1) -
+		(alignment + FL_VIRTUAL_HEAP_UT_ALIGNED_MIN_BLOCK_SIZE - (size_t)FL_VIRTUAL_HEAP_ALIGNMENT);
+
+	FL_UT_CHECK(FlVirtualHeapAlignedAllocate(heap, SIZE_MAX, alignment) == NULL, "FlVirtualHeapUtAlignedSizeOverflow: SIZE_MAX rejected");
+	FL_UT_CHECK(FlVirtualHeapAlignedAllocate(heap, sizeLimit + 1, alignment) == NULL, "FlVirtualHeapUtAlignedSizeOverflow: above the limit rejected");
+	FL_UT_CHECK(FlVirtualHeapAlignedAllocate(heap, sizeLimit, alignment) == NULL, "FlVirtualHeapUtAlignedSizeOverflow: the limit does not fit");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedSizeOverflow: validate after rejected allocations");
+
+	const size_t payloadSize = 100;
+	uint8_t* misaligned = (uint8_t*)FlVirtualHeapAllocate(heap, payloadSize);
+	uint8_t* aligned = (uint8_t*)FlVirtualHeapAlignedAllocate(heap, payloadSize, alignment);
+	FL_UT_CHECK(misaligned != NULL && !FlVirtualHeapUtIsAlignedTo(misaligned, alignment) && FlVirtualHeapUtIsAlignedTo(aligned, alignment),
+		"FlVirtualHeapUtAlignedSizeOverflow: test blocks allocated");
+	if (!misaligned || !aligned)
+	{
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+	memset(misaligned, 0x3C, payloadSize);
+	memset(aligned, 0xC3, payloadSize);
+
+	FL_UT_CHECK(FlVirtualHeapAlignedReAllocate(heap, misaligned, SIZE_MAX, alignment) == NULL,
+		"FlVirtualHeapUtAlignedSizeOverflow: SIZE_MAX realloc of a misaligned block rejected");
+	FL_UT_CHECK(FlVirtualHeapAlignedReAllocate(heap, misaligned, sizeLimit, alignment) == NULL,
+		"FlVirtualHeapUtAlignedSizeOverflow: limit realloc of a misaligned block fails");
+	FL_UT_CHECK(FlVirtualHeapAlignedReAllocate(heap, aligned, SIZE_MAX, alignment) == NULL,
+		"FlVirtualHeapUtAlignedSizeOverflow: SIZE_MAX realloc of an aligned block rejected");
+	FL_UT_CHECK(FlVirtualHeapAlignedReAllocate(heap, aligned, sizeLimit, alignment) == NULL,
+		"FlVirtualHeapUtAlignedSizeOverflow: limit realloc of an aligned block fails");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentIsFilled(misaligned, payloadSize, 0x3C) && FlVirtualHeapUtPermanentIsFilled(aligned, payloadSize, 0xC3),
+		"FlVirtualHeapUtAlignedSizeOverflow: blocks intact");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedSizeOverflow: validate after rejected reallocations");
+
+	FlVirtualHeapFree(heap, misaligned);
+	FlVirtualHeapFree(heap, aligned);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedSizeOverflow: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// A block whose address already has the requested alignment is resized in
+// place when possible: reallocating NULL allocates an aligned block, shrinking
+// keeps the address, growing into the free space after the block keeps the
+// address, and size zero frees the block.
+static void FlVirtualHeapUtAlignedReallocateInPlace(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedReallocateInPlace: create");
+	if (!heap)
+	{
+		return;
+	}
+
+	const size_t alignment = 256;
+	const size_t initialSize = 300;
+	const size_t shrunkSize = 100;
+	const size_t grownSize = 2000;
+	uint8_t* block = (uint8_t*)FlVirtualHeapAlignedReAllocate(heap, NULL, initialSize, alignment);
+	FL_UT_CHECK(FlVirtualHeapUtIsAlignedTo(block, alignment), "FlVirtualHeapUtAlignedReallocateInPlace: reallocating NULL allocates an aligned block");
+	if (!block)
+	{
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+	memset(block, 0x11, initialSize);
+
+	uint8_t* shrunk = (uint8_t*)FlVirtualHeapAlignedReAllocate(heap, block, shrunkSize, alignment);
+	FL_UT_CHECK(shrunk == block, "FlVirtualHeapUtAlignedReallocateInPlace: shrink keeps the address");
+	if (shrunk)
+	{
+		block = shrunk;
+	}
+	FL_UT_CHECK(FlVirtualHeapUtPermanentIsFilled(block, shrunkSize, 0x11), "FlVirtualHeapUtAlignedReallocateInPlace: shrink keeps the data");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateInPlace: validate after shrink");
+
+	uint8_t* grown = (uint8_t*)FlVirtualHeapAlignedReAllocate(heap, block, grownSize, alignment);
+	FL_UT_CHECK(grown == block, "FlVirtualHeapUtAlignedReallocateInPlace: growing into the following free block keeps the address");
+	if (grown)
+	{
+		block = grown;
+	}
+	FL_UT_CHECK(FlVirtualHeapUtPermanentIsFilled(block, shrunkSize, 0x11), "FlVirtualHeapUtAlignedReallocateInPlace: grow keeps the data");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateInPlace: validate after grow");
+
+	void* freed = FlVirtualHeapAlignedReAllocate(heap, block, 0, alignment);
+	FL_UT_CHECK(freed == NULL, "FlVirtualHeapUtAlignedReallocateInPlace: size zero returns NULL");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateInPlace: validate after size zero");
+
+	void* first = FlVirtualHeapAllocate(heap, 64);
+	FL_UT_CHECK(first == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+		"FlVirtualHeapUtAlignedReallocateInPlace: size zero freed the block");
+	FlVirtualHeapFree(heap, first);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateInPlace: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+// A block that does not have the requested alignment always moves to an
+// aligned address, even when its size does not change, and an aligned block
+// that can not grow in place moves too. The data must come along, and the old
+// block must be freed.
+static void FlVirtualHeapUtAlignedReallocateMoves(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedReallocateMoves: create first heap");
+	if (heap)
+	{
+		const size_t pageAlignment = 4096;
+		const size_t payloadSize = 500;
+		uint8_t* misaligned = (uint8_t*)FlVirtualHeapAllocate(heap, payloadSize);
+		FL_UT_CHECK(misaligned == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET),
+			"FlVirtualHeapUtAlignedReallocateMoves: misaligned block placed");
+		if (misaligned)
+		{
+			memset(misaligned, 0x22, payloadSize);
+			// The free block after the original starts at offset 552. Its first
+			// payload aligned to 4096 is at offset 4096.
+			uint8_t* moved = (uint8_t*)FlVirtualHeapAlignedReAllocate(heap, misaligned, payloadSize, pageAlignment);
+			FL_UT_CHECK(moved == FlVirtualHeapUtAlignedHeapAddress(heap, pageAlignment), "FlVirtualHeapUtAlignedReallocateMoves: misaligned block moved to an aligned address");
+			FL_UT_CHECK(moved != NULL && FlVirtualHeapUtPermanentIsFilled(moved, payloadSize, 0x22), "FlVirtualHeapUtAlignedReallocateMoves: moved data intact");
+			FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateMoves: validate after move");
+
+			// The original block was freed and merged with the leading free
+			// block of the moved block into one block of [40, 4088).
+			void* reused = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(pageAlignment - FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET));
+			FL_UT_CHECK(reused == misaligned, "FlVirtualHeapUtAlignedReallocateMoves: original block freed");
+			FlVirtualHeapFree(heap, reused);
+			FlVirtualHeapFree(heap, moved);
+		}
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateMoves: first heap final validate");
+		FlVirtualHeapDelete(heap);
+	}
+
+	heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedReallocateMoves: create second heap");
+	if (heap)
+	{
+		const size_t alignment = 128;
+		const size_t initialSize = 200;
+		const size_t initialBlockSize = 208; // max(round_up(200 + 8, 16), 48)
+		uint8_t* block = (uint8_t*)FlVirtualHeapAlignedAllocate(heap, initialSize, alignment);
+		// Too large for the 80-byte leading free block, so it lands right
+		// after the aligned block and keeps it from growing in place.
+		void* separator = FlVirtualHeapAllocate(heap, 100);
+		FL_UT_CHECK(block == FlVirtualHeapUtAlignedHeapAddress(heap, alignment) && block != NULL && separator == block + initialBlockSize,
+			"FlVirtualHeapUtAlignedReallocateMoves: aligned block and separator placed");
+		if (block)
+		{
+			memset(block, 0x33, initialSize);
+			uint8_t* grown = (uint8_t*)FlVirtualHeapAlignedReAllocate(heap, block, 1000, alignment);
+			FL_UT_CHECK(grown != NULL && grown != block && FlVirtualHeapUtIsAlignedTo(grown, alignment),
+				"FlVirtualHeapUtAlignedReallocateMoves: blocked growth moves to an aligned address");
+			FL_UT_CHECK(grown != NULL && FlVirtualHeapUtPermanentIsFilled(grown, initialSize, 0x33),
+				"FlVirtualHeapUtAlignedReallocateMoves: grown data intact");
+			FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateMoves: validate after blocked growth");
+			FlVirtualHeapFree(heap, grown ? grown : block);
+		}
+		FlVirtualHeapFree(heap, separator);
+		FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateMoves: second heap final validate");
+		FlVirtualHeapDelete(heap);
+	}
+}
+
+// In a full heap that can not grow, an aligned block can still shrink in
+// place, but growing it fails and leaves it allocated with its data intact.
+static void FlVirtualHeapUtAlignedReallocateFullHeap(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_SMALL_HEAP_SIZE, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedReallocateFullHeap: create");
+	if (!heap)
+	{
+		return;
+	}
+	FL_UT_CHECK(heap->regionCommittedSize == heap->regionReservedSize, "FlVirtualHeapUtAlignedReallocateFullHeap: heap can not grow");
+
+	// Layout, as block offsets from the heap base:
+	//   [40, 120)     leading free block, filled by a regular block
+	//   [120, 1128)   aligned block, payload at 128
+	//   [1128, end)   filler up to the epilogue
+	const size_t alignment = 64;
+	const size_t payloadSize = 1000;
+	const size_t alignedPayloadOffset = 128;
+	const size_t alignedBlockSize = 1008; // max(round_up(1000 + 8, 16), 48)
+	size_t leadingBlockSize = alignedPayloadOffset - FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET;
+	size_t fillerBlockOffset = alignedPayloadOffset - FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE + alignedBlockSize;
+	size_t fillerBlockSize = heap->regionReservedSize - FL_VIRTUAL_HEAP_UT_ALIGNED_EPILOGUE_SIZE - fillerBlockOffset;
+
+	uint8_t* block = (uint8_t*)FlVirtualHeapAlignedAllocate(heap, payloadSize, alignment);
+	void* leading = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(leadingBlockSize));
+	void* filler = FlVirtualHeapAllocate(heap, FlVirtualHeapUtAlignedPayloadForBlock(fillerBlockSize));
+	FL_UT_CHECK(block == FlVirtualHeapUtAlignedHeapAddress(heap, alignedPayloadOffset) &&
+		leading == FlVirtualHeapUtAlignedHeapAddress(heap, FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET) &&
+		filler == FlVirtualHeapUtAlignedHeapAddress(heap, fillerBlockOffset + FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE),
+		"FlVirtualHeapUtAlignedReallocateFullHeap: heap filled as expected");
+	if (!block || !leading || !filler)
+	{
+		FlVirtualHeapDelete(heap);
+		return;
+	}
+	memset(block, 0x44, payloadSize);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateFullHeap: validate while full");
+
+	void* grown = FlVirtualHeapAlignedReAllocate(heap, block, payloadSize + 100, alignment);
+	FL_UT_CHECK(grown == NULL, "FlVirtualHeapUtAlignedReallocateFullHeap: growing in a full heap fails");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentIsFilled(block, payloadSize, 0x44), "FlVirtualHeapUtAlignedReallocateFullHeap: failed growth leaves the data intact");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateFullHeap: validate after failed growth");
+
+	const size_t shrunkSize = 500;
+	void* shrunk = FlVirtualHeapAlignedReAllocate(heap, block, shrunkSize, alignment);
+	FL_UT_CHECK(shrunk == block, "FlVirtualHeapUtAlignedReallocateFullHeap: shrinking in a full heap stays in place");
+	FL_UT_CHECK(FlVirtualHeapUtPermanentIsFilled(block, shrunkSize, 0x44), "FlVirtualHeapUtAlignedReallocateFullHeap: shrink keeps the data");
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateFullHeap: validate after shrink");
+
+	FlVirtualHeapFree(heap, shrunk ? shrunk : block);
+	FlVirtualHeapFree(heap, leading);
+	FlVirtualHeapFree(heap, filler);
+	FL_UT_CHECK(FlVirtualHeapValidate(heap), "FlVirtualHeapUtAlignedReallocateFullHeap: final validate");
+	FlVirtualHeapDelete(heap);
+}
+
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_SLOT_COUNT 48
+#define FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_OP_COUNT   2000
+
+typedef struct FLVirtualHeapUtAlignedShadow
+{
+	uint8_t* pointer;
+	size_t size;
+	size_t alignment;
+	uint8_t fillByte;
+} FLVirtualHeapUtAlignedShadow;
+
+typedef struct FLVirtualHeapUtAlignedFuzzResult
+{
+	int contractHeld;
+	int alwaysValid;
+	int dataIntact;
+	int alwaysAligned;
+	int noOverlap;
+	size_t alignedSuccessCount;
+} FLVirtualHeapUtAlignedFuzzResult;
+
+// Runs a random mix of regular and aligned allocations, reallocations and
+// frees on heap, starting from seed, and reports in result what it observed.
+// Every live block is checked against its fill byte before it is touched, every
+// returned block against the alignment it was requested with, and the heap is
+// validated after every operation. All blocks are freed before returning.
+static void FlVirtualHeapUtAlignedFuzzHeap(_Inout_ FLVirtualHeap* heap, uint32_t seed, _Out_ FLVirtualHeapUtAlignedFuzzResult* result)
+{
+	static const size_t fuzzAlignments[] = { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 4096 };
+	FLVirtualHeapUtAlignedShadow shadow[FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_SLOT_COUNT];
+	memset(shadow, 0, sizeof(shadow));
+	result->contractHeld = 1;
+	result->alwaysValid = 1;
+	result->dataIntact = 1;
+	result->alwaysAligned = 1;
+	result->noOverlap = 1;
+	result->alignedSuccessCount = 0;
+	uint32_t rngState = seed;
+
+	for (size_t operation = 0; operation < FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_OP_COUNT; operation++)
+	{
+		FLVirtualHeapUtAlignedShadow* slot = &shadow[FlVirtualHeapUtLcg(&rngState) % FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_SLOT_COUNT];
+		uint32_t roll = FlVirtualHeapUtLcg(&rngState) % 10;
+		size_t alignment = fuzzAlignments[FlVirtualHeapUtLcg(&rngState) % (sizeof(fuzzAlignments) / sizeof(fuzzAlignments[0]))];
+		size_t size = (FlVirtualHeapUtLcg(&rngState) % 4 == 0) ?
+			(size_t)(FlVirtualHeapUtLcg(&rngState) % 8192) + 1 :
+			(size_t)(FlVirtualHeapUtLcg(&rngState) % 512) + 1;
+		uint8_t fillByte = (uint8_t)(FlVirtualHeapUtLcg(&rngState) & 0xFF);
+
+		if (slot->pointer && !FlVirtualHeapUtPermanentIsFilled(slot->pointer, slot->size, slot->fillByte))
+		{
+			result->dataIntact = 0;
+		}
+
+		if (roll < 4)
+		{
+			// Allocate, aligned or regular, replacing what the slot held.
+			FlVirtualHeapFree(heap, slot->pointer);
+			slot->pointer = NULL;
+			int useAligned = roll < 2;
+			uint8_t* allocation = useAligned ?
+				(uint8_t*)FlVirtualHeapAlignedAllocate(heap, size, alignment) :
+				(uint8_t*)FlVirtualHeapAllocate(heap, size);
+			if (allocation)
+			{
+				slot->pointer = allocation;
+				slot->size = size;
+				slot->alignment = useAligned ? alignment : (size_t)FL_VIRTUAL_HEAP_ALIGNMENT;
+				slot->fillByte = fillByte;
+				memset(allocation, fillByte, size);
+				if (useAligned)
+				{
+					result->alignedSuccessCount++;
+				}
+			}
+		}
+		else if (roll < 6)
+		{
+			FlVirtualHeapFree(heap, slot->pointer);
+			slot->pointer = NULL;
+		}
+		else
+		{
+			// Reallocate, aligned or regular. One in eight reallocations is to
+			// size zero, which frees the block.
+			if (FlVirtualHeapUtLcg(&rngState) % 8 == 0)
+			{
+				size = 0;
+			}
+			int useAligned = roll < 9;
+			uint8_t* reallocation = useAligned ?
+				(uint8_t*)FlVirtualHeapAlignedReAllocate(heap, slot->pointer, size, alignment) :
+				(uint8_t*)FlVirtualHeapReAllocate(heap, slot->pointer, size);
+			if (!size)
+			{
+				if (reallocation)
+				{
+					result->contractHeld = 0;
+				}
+				slot->pointer = NULL;
+			}
+			else if (reallocation)
+			{
+				if (slot->pointer)
+				{
+					size_t keptSize = slot->size < size ? slot->size : size;
+					if (!FlVirtualHeapUtPermanentIsFilled(reallocation, keptSize, slot->fillByte))
+					{
+						result->dataIntact = 0;
+					}
+				}
+				slot->pointer = reallocation;
+				slot->size = size;
+				slot->alignment = useAligned ? alignment : (size_t)FL_VIRTUAL_HEAP_ALIGNMENT;
+				slot->fillByte = fillByte;
+				memset(reallocation, fillByte, size);
+				if (useAligned)
+				{
+					result->alignedSuccessCount++;
+				}
+			}
+			// On failure the slot keeps its block, which the next operation on
+			// the slot checks.
+		}
+
+		if (slot->pointer)
+		{
+			size_t requiredAlignment = slot->alignment < (size_t)FL_VIRTUAL_HEAP_ALIGNMENT ? (size_t)FL_VIRTUAL_HEAP_ALIGNMENT : slot->alignment;
+			if (!FlVirtualHeapUtIsAlignedTo(slot->pointer, requiredAlignment))
+			{
+				result->alwaysAligned = 0;
+			}
+		}
+		if (!FlVirtualHeapValidate(heap))
+		{
+			result->alwaysValid = 0;
+		}
+	}
+
+	for (size_t i = 0; i < FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_SLOT_COUNT; i++)
+	{
+		for (size_t j = i + 1; j < FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_SLOT_COUNT; j++)
+		{
+			if (shadow[i].pointer && shadow[j].pointer &&
+				shadow[i].pointer < shadow[j].pointer + shadow[j].size &&
+				shadow[j].pointer < shadow[i].pointer + shadow[i].size)
+			{
+				result->noOverlap = 0;
+			}
+		}
+	}
+
+	for (size_t i = 0; i < FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_SLOT_COUNT; i++)
+	{
+		if (shadow[i].pointer)
+		{
+			if (!FlVirtualHeapUtPermanentIsFilled(shadow[i].pointer, shadow[i].size, shadow[i].fillByte))
+			{
+				result->dataIntact = 0;
+			}
+			FlVirtualHeapFree(heap, shadow[i].pointer);
+			shadow[i].pointer = NULL;
+		}
+	}
+	if (!FlVirtualHeapValidate(heap))
+	{
+		result->alwaysValid = 0;
+	}
+}
+
+// Random mix of all five allocation, reallocation and free functions with
+// alignments from 1 to 4096 on a heap that commits memory on demand.
+static void FlVirtualHeapUtAlignedFuzz(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtAlignedFuzz: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, FL_VIRTUAL_HEAP_UT_ALIGNED_HEAP_UNITS * allocationGranularity, 0);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedFuzz: create");
+	if (!heap)
+	{
+		return;
+	}
+
+	FLVirtualHeapUtAlignedFuzzResult fuzzResult;
+	FlVirtualHeapUtAlignedFuzzHeap(heap, 0xA11A5EED, &fuzzResult);
+	FL_UT_CHECK(fuzzResult.contractHeld, "FlVirtualHeapUtAlignedFuzz: size zero reallocations return NULL");
+	FL_UT_CHECK(fuzzResult.alwaysValid, "FlVirtualHeapUtAlignedFuzz: heap valid after every operation");
+	FL_UT_CHECK(fuzzResult.dataIntact, "FlVirtualHeapUtAlignedFuzz: data integrity preserved throughout");
+	FL_UT_CHECK(fuzzResult.alwaysAligned, "FlVirtualHeapUtAlignedFuzz: every block has its requested alignment");
+	FL_UT_CHECK(fuzzResult.noOverlap, "FlVirtualHeapUtAlignedFuzz: no overlapping blocks");
+	FL_UT_CHECK(fuzzResult.alignedSuccessCount >= FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_OP_COUNT / 10, "FlVirtualHeapUtAlignedFuzz: aligned paths exercised");
+	FlVirtualHeapDelete(heap);
+}
+
+// The same random mix on a heap whose whole size is permanently committed,
+// which must stay committed throughout.
+static void FlVirtualHeapUtAlignedFuzzPermanentCommit(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	size_t allocationGranularity = FlVirtualHeapUtPermanentGetGranularity();
+	FL_UT_CHECK(allocationGranularity != 0, "FlVirtualHeapUtAlignedFuzzPermanentCommit: allocation granularity available");
+	if (!allocationGranularity)
+	{
+		return;
+	}
+	size_t heapSize = FL_VIRTUAL_HEAP_UT_ALIGNED_HEAP_UNITS * allocationGranularity;
+	FLVirtualHeap* heap = NULL;
+	FlVirtualHeapCreate(&heap, heapSize, heapSize);
+	FL_UT_CHECK(heap != NULL, "FlVirtualHeapUtAlignedFuzzPermanentCommit: create");
+	if (!heap)
+	{
+		return;
+	}
+
+	FLVirtualHeapUtAlignedFuzzResult fuzzResult;
+	FlVirtualHeapUtAlignedFuzzHeap(heap, 0x0BADF00D, &fuzzResult);
+	FL_UT_CHECK(fuzzResult.contractHeld, "FlVirtualHeapUtAlignedFuzzPermanentCommit: size zero reallocations return NULL");
+	FL_UT_CHECK(fuzzResult.alwaysValid, "FlVirtualHeapUtAlignedFuzzPermanentCommit: heap valid after every operation");
+	FL_UT_CHECK(fuzzResult.dataIntact, "FlVirtualHeapUtAlignedFuzzPermanentCommit: data integrity preserved throughout");
+	FL_UT_CHECK(fuzzResult.alwaysAligned, "FlVirtualHeapUtAlignedFuzzPermanentCommit: every block has its requested alignment");
+	FL_UT_CHECK(fuzzResult.noOverlap, "FlVirtualHeapUtAlignedFuzzPermanentCommit: no overlapping blocks");
+	FL_UT_CHECK(fuzzResult.alignedSuccessCount >= FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_OP_COUNT / 10, "FlVirtualHeapUtAlignedFuzzPermanentCommit: aligned paths exercised");
+	FL_UT_CHECK(heap->regionCommittedSize == heapSize, "FlVirtualHeapUtAlignedFuzzPermanentCommit: whole heap stays committed");
+	FlVirtualHeapDelete(heap);
+}
+
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_SLOT_COUNT
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_FUZZ_OP_COUNT
+
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_HEADER_SIZE
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_EPILOGUE_SIZE
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_MIN_BLOCK_SIZE
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_BLOCK_OFFSET
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_FIRST_PAYLOAD_OFFSET
+#undef FL_VIRTUAL_HEAP_UT_ALIGNED_HEAP_UNITS
+
+// ---------------------------------------------------------------------------
 // Test suite entry point
 // ---------------------------------------------------------------------------
 
@@ -3584,4 +4705,20 @@ void FlVirtualHeapUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitTracksDemand);
 	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitExactFitBoundary);
 	FL_UT_RUN_CASE(FlVirtualHeapUtPermanentCommitFuzz);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedInvalidAlignment);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedSmallAlignmentMatchesRegular);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedEveryPowerOfTwo);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedLeadingSpaceLayout);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedReusesFreedAlignedBlock);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedSkipsMisalignedLowestBlock);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedFindsOnlyFittingHole);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedFillsHeapExactly);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedCommitsOnlyWhatIsNeeded);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedGranularityAlignment);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedSizeOverflow);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedReallocateInPlace);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedReallocateMoves);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedReallocateFullHeap);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedFuzz);
+	FL_UT_RUN_CASE(FlVirtualHeapUtAlignedFuzzPermanentCommit);
 }

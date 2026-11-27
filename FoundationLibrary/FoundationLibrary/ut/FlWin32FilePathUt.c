@@ -86,13 +86,64 @@ static void* FlWin32FilePathUtGuardedCopy(const void* data, size_t size, void** 
 	return copy;
 }
 
-// Frees an allocation of FlWin32FilePathUtGuardedCopy. block may be NULL.
+// Frees an allocation of FlWin32FilePathUtGuardedCopy or FlWin32FilePathUtEndGuardedCopy. block may
+// be NULL.
 static void FlWin32FilePathUtFreeGuardedCopy(void* block)
 {
 	if (block != NULL)
 	{
 		(void)VirtualFree(block, 0, MEM_RELEASE);
 	}
+}
+
+// Copies size bytes from data to the end of a page that directly precedes a page that can not be
+// accessed, so that reading anything after the copy faults instead of reading other memory. size
+// must not be zero. Writes the address of the allocation, which the caller frees with
+// FlWin32FilePathUtFreeGuardedCopy, to block. Returns NULL on failure.
+static void* FlWin32FilePathUtEndGuardedCopy(const void* data, size_t size, void** block)
+{
+	SYSTEM_INFO systemInfo;
+	GetSystemInfo(&systemInfo);
+	size_t pageSize = (size_t)systemInfo.dwPageSize;
+	size_t dataPageCount = (size + pageSize - 1) / pageSize;
+	*block = VirtualAlloc(NULL, (dataPageCount + 1) * pageSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	if (*block == NULL)
+	{
+		return NULL;
+	}
+	unsigned char* guardPage = (unsigned char*)*block + (dataPageCount * pageSize);
+	DWORD oldProtection = 0;
+	if (!VirtualProtect(guardPage, pageSize, PAGE_NOACCESS, &oldProtection))
+	{
+		(void)VirtualFree(*block, 0, MEM_RELEASE);
+		*block = NULL;
+		return NULL;
+	}
+	void* copy = guardPage - size;
+	memcpy(copy, data, size);
+	return copy;
+}
+
+// Capacity in bytes of the buffers that hold the UTF-8 form of an ASCII test string. Every test
+// string that is converted is shorter.
+#define FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH 128
+
+// Writes the UTF-8 form of a null-terminated ASCII UTF-16 string to utf8, which holds
+// FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH bytes, null-terminates it and returns its length. An ASCII
+// character is one byte in UTF-8. A string that does not fit is truncated.
+static SIZE_T FlWin32FilePathUtAsciiToUtf8(const WCHAR* ascii, char* utf8)
+{
+	SIZE_T length = wcslen(ascii);
+	if (length >= FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH)
+	{
+		length = FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH - 1;
+	}
+	for (SIZE_T i = 0; i < length; i++)
+	{
+		utf8[i] = (char)ascii[i];
+	}
+	utf8[length] = '\0';
+	return length;
 }
 
 // One case of the tests of empty path components: a path, a base path, and the expected fully
@@ -330,11 +381,12 @@ static void FlWin32FilePathUtIsFullyQualifiedNtNamespaceUnc(_Inout_ size_t* test
 	FL_UT_CHECK(FlWin32IsPathFullyQualified(FL_WSTR_LEN(path), path) == TRUE, "IsFullyQualified_NtNamespaceUnc");
 }
 
-// A bare UNC path with no trailing separator on the share is not a valid fully-qualified path.
-static void FlWin32FilePathUtIsNotFullyQualifiedUncNoTrailingSlash(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+// A UNC share root with no trailing separator is the same volume root as the one with it, so it is
+// fully qualified.
+static void FlWin32FilePathUtIsFullyQualifiedUncNoTrailingSlash(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	static const WCHAR path[] = L"\\\\server\\share";
-	FL_UT_CHECK(FlWin32IsPathFullyQualified(FL_WSTR_LEN(path), path) == FALSE, "IsNotFullyQualified_UncNoTrailingSlash");
+	FL_UT_CHECK(FlWin32IsPathFullyQualified(FL_WSTR_LEN(path), path) == TRUE, "IsFullyQualified_UncNoTrailingSlash");
 }
 
 // ============================================================================
@@ -516,10 +568,10 @@ static void FlWin32FilePathUtIsFullyQualifiedUtf8NtNamespaceUnc(_Inout_ size_t* 
 	FL_UT_CHECK(FlWin32IsPathFullyQualifiedUtf8(FL_STR_LEN(path), path) == TRUE, "IsFullyQualifiedUtf8_NtNamespaceUnc");
 }
 
-static void FlWin32FilePathUtIsNotFullyQualifiedUtf8UncNoTrailingSlash(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+static void FlWin32FilePathUtIsFullyQualifiedUtf8UncNoTrailingSlash(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	static const char path[] = "\\\\server\\share";
-	FL_UT_CHECK(FlWin32IsPathFullyQualifiedUtf8(FL_STR_LEN(path), path) == FALSE, "IsNotFullyQualifiedUtf8_UncNoTrailingSlash");
+	FL_UT_CHECK(FlWin32IsPathFullyQualifiedUtf8(FL_STR_LEN(path), path) == TRUE, "IsFullyQualifiedUtf8_UncNoTrailingSlash");
 }
 
 // A UTF-8 path whose byte count is below MAX_PATH but whose UTF-16 length meets MAX_PATH is not fully qualified.
@@ -1558,13 +1610,13 @@ static void FlWin32FilePathUtGetVolumeDirectoryForwardSlash(_Inout_ size_t* test
 	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, L"C:\\"), "GetVolumeDirectory_ForwardSlash");
 }
 
-// A UNC path with no trailing separator on the share has no recognizable volume root and returns 0.
+// A UNC share root with no trailing separator is a volume root, which gets the separator.
 static void FlWin32FilePathUtGetVolumeDirectoryUncNoTrailingSlash(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	static const WCHAR path[] = L"\\\\server\\share";
 	WCHAR pathBuffer[MAX_PATH];
 	SIZE_T result = FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(path), path, 0, L"", MAX_PATH, pathBuffer);
-	FL_UT_CHECK(result == 0, "GetVolumeDirectory_UncNoTrailingSlash");
+	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, L"\\\\server\\share\\"), "GetVolumeDirectory_UncNoTrailingSlash");
 }
 
 // ============================================================================
@@ -1755,7 +1807,7 @@ static void FlWin32FilePathUtGetVolumeDirectoryUtf8UncNoTrailingSlash(_Inout_ si
 	static const char path[] = "\\\\server\\share";
 	char pathBuffer[MAX_PATH];
 	SIZE_T result = FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(path), path, 0, "", MAX_PATH, pathBuffer);
-	FL_UT_CHECK(result == 0, "GetVolumeDirectoryUtf8_UncNoTrailingSlash");
+	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, "\\\\server\\share\\"), "GetVolumeDirectoryUtf8_UncNoTrailingSlash");
 }
 
 // ============================================================================
@@ -2454,6 +2506,821 @@ static void FlWin32FilePathUtGetVolumeDirectoryUtf8WeirdServerVolumeAsShr(_Inout
 }
 
 // ============================================================================
+// Input range and base path validation
+// ============================================================================
+
+// Paths that end before their volume root is complete: the share name, the separator after a
+// drive, or the separator after a volume GUID is missing. None of them has a volume root. A share
+// name that runs to the end of the path completes a volume root without a separator at its end,
+// which FL_WIN32_FILE_PATH_UT_END_GUARDED_ROOT_CASES tests.
+static const WCHAR* const FL_WIN32_FILE_PATH_UT_UNTERMINATED_ROOTS[] =
+{
+	L"\\\\server\\",
+	L"\\\\server",
+	L"\\\\?\\UNC\\server\\",
+	L"\\\\?\\UNC\\server",
+	L"\\??\\UNC\\server",
+	L"\\\\?\\C:",
+	L"\\??\\C:",
+	L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}",
+	L"C:"
+};
+
+// Buffers that hold a path that ends with a share name, followed by a separator and one more
+// character. Only the path, which is the buffer without its last
+// FL_WIN32_FILE_PATH_UT_HIDDEN_SUFFIX_LENGTH characters, is passed, so the character right after
+// the path is a separator that must not be read. Each path is a share root without a separator at
+// its end, "\\server\share" in one of its forms.
+static const WCHAR* const FL_WIN32_FILE_PATH_UT_SEPARATOR_AFTER_SHARE_BUFFERS[] =
+{
+	L"\\\\server\\share\\x",
+	L"//server/share/x",
+	L"\\\\?\\UNC\\server\\share\\x",
+	L"\\??\\UNC\\server\\share\\x"
+};
+
+#define FL_WIN32_FILE_PATH_UT_HIDDEN_SUFFIX_LENGTH 2
+
+// One case of the tests of complete volume roots that end directly before a page that can not be
+// accessed: a path, its volume root, its fully qualified form, and the fully qualified form of
+// FL_WIN32_FILE_PATH_UT_RELATIVE_PATH relative to it.
+typedef struct FlWin32FilePathUtEndGuardedRootCase
+{
+	const WCHAR* path;
+	const WCHAR* expectedVolume;
+	const WCHAR* expectedFullyQualified;
+	const WCHAR* expectedRelative;
+} FlWin32FilePathUtEndGuardedRootCase;
+
+static const FlWin32FilePathUtEndGuardedRootCase FL_WIN32_FILE_PATH_UT_END_GUARDED_ROOT_CASES[] =
+{
+	{ L"\\\\server\\share", L"\\\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\foo" },
+	{ L"//server/share", L"\\\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\foo" },
+	{ L"\\\\?\\UNC\\server\\share", L"\\\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\foo" },
+	{ L"\\??\\UNC\\server\\share", L"\\\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\foo" },
+	{ L"\\\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\foo" },
+	{ L"//server/share/", L"\\\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\foo" },
+	{ L"\\\\server\\share\\dir", L"\\\\server\\share\\", L"\\\\server\\share\\dir", L"\\\\server\\share\\dir\\foo" },
+	{ L"\\\\?\\UNC\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\", L"\\\\server\\share\\foo" },
+	{ L"\\\\?\\UNC\\server\\share\\dir", L"\\\\server\\share\\", L"\\\\server\\share\\dir", L"\\\\server\\share\\dir\\foo" },
+	{ L"\\??\\UNC\\server\\share\\dir", L"\\\\server\\share\\", L"\\\\server\\share\\dir", L"\\\\server\\share\\dir\\foo" },
+	{ L"\\\\?\\C:\\", L"C:\\", L"C:\\", L"C:\\foo" },
+	{ L"C:\\", L"C:\\", L"C:\\", L"C:\\foo" },
+	{ L"C:\\dir", L"C:\\", L"C:\\dir", L"C:\\dir\\foo" },
+	{ L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\foo" }
+};
+
+// One case of the tests of relative paths resolved against a volume GUID base path: a relative
+// path, a base path, and the expected fully qualified path, or NULL when the path is expected to be
+// rejected.
+typedef struct FlWin32FilePathUtVolumeGuidBaseCase
+{
+	const WCHAR* path;
+	const WCHAR* basePath;
+	const WCHAR* expected;
+} FlWin32FilePathUtVolumeGuidBaseCase;
+
+static const FlWin32FilePathUtVolumeGuidBaseCase FL_WIN32_FILE_PATH_UT_VOLUME_GUID_BASE_CASES[] =
+{
+	{ L"foo", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\foo" },
+	{ L"..\\foo", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\dir", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\foo" },
+	{ L"sub\\file.txt", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\dir\\", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\dir\\sub\\file.txt" },
+	{ L".", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\dir", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\dir" },
+	{ L"..", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\dir", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\" },
+	{ L"..", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\", NULL },
+	{ L"..\\..\\foo", L"\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\dir", NULL }
+};
+
+// Base paths that have no volume root, and relative paths that are resolved against them.
+static const WCHAR* const FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS[] =
+{
+	L"\\\\?\\X",
+	L"\\\\?\\",
+	L"\\\\server",
+	L"foo",
+	L"\\foo",
+	L"C:foo",
+	L"C:",
+	L"."
+};
+
+static const WCHAR* const FL_WIN32_FILE_PATH_UT_RELATIVE_PATHS[] =
+{
+	L"foo",
+	L"..\\foo",
+	L".",
+	L"a\\b\\"
+};
+
+// The relative path that is resolved against the paths that the tests use as base paths.
+static const WCHAR FL_WIN32_FILE_PATH_UT_RELATIVE_PATH[] = L"foo";
+
+// Number of elements before and after the part of an output buffer that a function is given. They
+// hold FL_WIN32_FILE_PATH_UT_SENTINEL, which a function must never overwrite.
+#define FL_WIN32_FILE_PATH_UT_GUARD_LENGTH 1
+#define FL_WIN32_FILE_PATH_UT_SENTINEL '#'
+
+// Checks that a path without a volume root, which must be readable only for pathLength characters,
+// is not fully qualified, that it has no volume root and no fully qualified form without a base
+// path, and that a relative path can not be resolved against it as a base path.
+static void FlWin32FilePathUtCheckNoVolumeRoot(_Inout_ size_t* testCount, _Inout_ size_t* failCount, SIZE_T pathLength, const WCHAR* path, const char* testName)
+{
+	size_t initialFailCount = *failCount;
+	WCHAR pathBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32IsPathFullyQualified(pathLength, path) == FALSE, testName);
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPath(pathLength, path, 0, NULL, MAX_PATH, pathBuffer) == 0, testName);
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPath(pathLength, path, 0, NULL, MAX_PATH, pathBuffer) == 0, testName);
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(FL_WIN32_FILE_PATH_UT_RELATIVE_PATH), FL_WIN32_FILE_PATH_UT_RELATIVE_PATH, pathLength, path, MAX_PATH, pathBuffer) == 0, testName);
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(FL_WIN32_FILE_PATH_UT_RELATIVE_PATH), FL_WIN32_FILE_PATH_UT_RELATIVE_PATH, pathLength, path, MAX_PATH, pathBuffer) == 0, testName);
+	if (*failCount != initialFailCount)
+	{
+		printf("  path: \"%.*ls\"\n", (int)pathLength, path);
+	}
+}
+
+// The UTF-8 counterpart of FlWin32FilePathUtCheckNoVolumeRoot.
+static void FlWin32FilePathUtCheckNoVolumeRootUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount, SIZE_T pathLength, const char* path, const char* testName)
+{
+	static const char relativePath[] = "foo";
+	size_t initialFailCount = *failCount;
+	char pathBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32IsPathFullyQualifiedUtf8(pathLength, path) == FALSE, testName);
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPathUtf8(pathLength, path, 0, NULL, MAX_PATH, pathBuffer) == 0, testName);
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(pathLength, path, 0, NULL, MAX_PATH, pathBuffer) == 0, testName);
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(relativePath), relativePath, pathLength, path, MAX_PATH, pathBuffer) == 0, testName);
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(relativePath), relativePath, pathLength, path, MAX_PATH, pathBuffer) == 0, testName);
+	if (*failCount != initialFailCount)
+	{
+		printf("  path: \"%.*s\"\n", (int)pathLength, path);
+	}
+}
+
+// The volume root and the fully qualified form of every form of the root of the share
+// "\\server\share", which ends with a separator, and the fully qualified form of
+// FL_WIN32_FILE_PATH_UT_RELATIVE_PATH relative to that root.
+static const WCHAR FL_WIN32_FILE_PATH_UT_SHARE_ROOT[] = L"\\\\server\\share\\";
+static const WCHAR FL_WIN32_FILE_PATH_UT_SHARE_ROOT_RELATIVE[] = L"\\\\server\\share\\foo";
+
+// Checks that a path, which must be readable only for pathLength characters, is the root of the
+// share "\\server\share" without a separator at its end: it is fully qualified, its volume root and
+// its fully qualified form are FL_WIN32_FILE_PATH_UT_SHARE_ROOT, and
+// FL_WIN32_FILE_PATH_UT_RELATIVE_PATH relative to it is FL_WIN32_FILE_PATH_UT_SHARE_ROOT_RELATIVE.
+static void FlWin32FilePathUtCheckShareRoot(_Inout_ size_t* testCount, _Inout_ size_t* failCount, SIZE_T pathLength, const WCHAR* path, const char* testName)
+{
+	size_t initialFailCount = *failCount;
+	WCHAR pathBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32IsPathFullyQualified(pathLength, path) == TRUE, testName);
+	SIZE_T result = FlWin32GetVolumeDirectoryPath(pathLength, path, 0, NULL, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, FL_WIN32_FILE_PATH_UT_SHARE_ROOT), testName);
+	result = FlWin32GetFullyQualifiedPath(pathLength, path, 0, NULL, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, FL_WIN32_FILE_PATH_UT_SHARE_ROOT), testName);
+	result = FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(FL_WIN32_FILE_PATH_UT_RELATIVE_PATH), FL_WIN32_FILE_PATH_UT_RELATIVE_PATH, pathLength, path, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, FL_WIN32_FILE_PATH_UT_SHARE_ROOT), testName);
+	result = FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(FL_WIN32_FILE_PATH_UT_RELATIVE_PATH), FL_WIN32_FILE_PATH_UT_RELATIVE_PATH, pathLength, path, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, FL_WIN32_FILE_PATH_UT_SHARE_ROOT_RELATIVE), testName);
+	if (*failCount != initialFailCount)
+	{
+		printf("  path: \"%.*ls\"\n", (int)pathLength, path);
+	}
+}
+
+// The UTF-8 counterpart of FlWin32FilePathUtCheckShareRoot.
+static void FlWin32FilePathUtCheckShareRootUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount, SIZE_T pathLength, const char* path, const char* testName)
+{
+	static const char relativePath[] = "foo";
+	static const char expectedRoot[] = "\\\\server\\share\\";
+	static const char expectedRelative[] = "\\\\server\\share\\foo";
+	size_t initialFailCount = *failCount;
+	char pathBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32IsPathFullyQualifiedUtf8(pathLength, path) == TRUE, testName);
+	SIZE_T result = FlWin32GetVolumeDirectoryPathUtf8(pathLength, path, 0, NULL, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRoot), testName);
+	result = FlWin32GetFullyQualifiedPathUtf8(pathLength, path, 0, NULL, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRoot), testName);
+	result = FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(relativePath), relativePath, pathLength, path, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRoot), testName);
+	result = FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(relativePath), relativePath, pathLength, path, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRelative), testName);
+	if (*failCount != initialFailCount)
+	{
+		printf("  path: \"%.*s\"\n", (int)pathLength, path);
+	}
+}
+
+// A path that ends before its volume root is complete has no volume root, and nothing after it is
+// read. Each path ends directly before a page that can not be accessed, so a read past its length
+// faults.
+static void FlWin32FilePathUtUnterminatedRootEndGuarded(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_UNTERMINATED_ROOTS) / sizeof(FL_WIN32_FILE_PATH_UT_UNTERMINATED_ROOTS[0]); i++)
+	{
+		SIZE_T pathLength = wcslen(FL_WIN32_FILE_PATH_UT_UNTERMINATED_ROOTS[i]);
+		void* pathBlock = NULL;
+		const WCHAR* path = (const WCHAR*)FlWin32FilePathUtEndGuardedCopy(FL_WIN32_FILE_PATH_UT_UNTERMINATED_ROOTS[i], pathLength * sizeof(WCHAR), &pathBlock);
+		FL_UT_CHECK(path != NULL, "UnterminatedRootEndGuarded_Allocate");
+		if (path != NULL)
+		{
+			FlWin32FilePathUtCheckNoVolumeRoot(testCount, failCount, pathLength, path, "UnterminatedRootEndGuarded");
+		}
+		FlWin32FilePathUtFreeGuardedCopy(pathBlock);
+	}
+}
+
+static void FlWin32FilePathUtUnterminatedRootEndGuardedUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_UNTERMINATED_ROOTS) / sizeof(FL_WIN32_FILE_PATH_UT_UNTERMINATED_ROOTS[0]); i++)
+	{
+		char pathUtf8[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		SIZE_T pathLength = FlWin32FilePathUtAsciiToUtf8(FL_WIN32_FILE_PATH_UT_UNTERMINATED_ROOTS[i], pathUtf8);
+		void* pathBlock = NULL;
+		const char* path = (const char*)FlWin32FilePathUtEndGuardedCopy(pathUtf8, pathLength, &pathBlock);
+		FL_UT_CHECK(path != NULL, "UnterminatedRootEndGuardedUtf8_Allocate");
+		if (path != NULL)
+		{
+			FlWin32FilePathUtCheckNoVolumeRootUtf8(testCount, failCount, pathLength, path, "UnterminatedRootEndGuardedUtf8");
+		}
+		FlWin32FilePathUtFreeGuardedCopy(pathBlock);
+	}
+}
+
+// A path that ends with a share name is the share root without a separator at its end also when
+// the character after it is a separator, because that character is not part of the path.
+static void FlWin32FilePathUtSeparatorAfterShare(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_SEPARATOR_AFTER_SHARE_BUFFERS) / sizeof(FL_WIN32_FILE_PATH_UT_SEPARATOR_AFTER_SHARE_BUFFERS[0]); i++)
+	{
+		const WCHAR* path = FL_WIN32_FILE_PATH_UT_SEPARATOR_AFTER_SHARE_BUFFERS[i];
+		SIZE_T pathLength = wcslen(path) - FL_WIN32_FILE_PATH_UT_HIDDEN_SUFFIX_LENGTH;
+		FlWin32FilePathUtCheckShareRoot(testCount, failCount, pathLength, path, "SeparatorAfterShare");
+	}
+}
+
+static void FlWin32FilePathUtSeparatorAfterShareUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_SEPARATOR_AFTER_SHARE_BUFFERS) / sizeof(FL_WIN32_FILE_PATH_UT_SEPARATOR_AFTER_SHARE_BUFFERS[0]); i++)
+	{
+		char path[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		SIZE_T pathLength = FlWin32FilePathUtAsciiToUtf8(FL_WIN32_FILE_PATH_UT_SEPARATOR_AFTER_SHARE_BUFFERS[i], path) - FL_WIN32_FILE_PATH_UT_HIDDEN_SUFFIX_LENGTH;
+		FlWin32FilePathUtCheckShareRootUtf8(testCount, failCount, pathLength, path, "SeparatorAfterShareUtf8");
+	}
+}
+
+// A relative path whose ".." components lead above a share root without a separator at its end, as
+// a base path, is rejected, and "." relative to it is the share root.
+static void FlWin32FilePathUtShareRootBaseParent(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const WCHAR basePath[] = L"\\\\server\\share";
+	static const WCHAR parentPath[] = L"..\\foo";
+	static const WCHAR currentPath[] = L".";
+	WCHAR pathBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(parentPath), parentPath, FL_WSTR_LEN(basePath), basePath, MAX_PATH, pathBuffer) == 0, "ShareRootBaseParent_FullyQualified");
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(parentPath), parentPath, FL_WSTR_LEN(basePath), basePath, MAX_PATH, pathBuffer) == 0, "ShareRootBaseParent_Volume");
+	SIZE_T result = FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(currentPath), currentPath, FL_WSTR_LEN(basePath), basePath, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, FL_WIN32_FILE_PATH_UT_SHARE_ROOT), "ShareRootBaseParent_Current");
+}
+
+static void FlWin32FilePathUtShareRootBaseParentUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const char basePath[] = "\\\\server\\share";
+	static const char parentPath[] = "..\\foo";
+	static const char currentPath[] = ".";
+	static const char expectedRoot[] = "\\\\server\\share\\";
+	char pathBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(parentPath), parentPath, FL_STR_LEN(basePath), basePath, MAX_PATH, pathBuffer) == 0, "ShareRootBaseParentUtf8_FullyQualified");
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(parentPath), parentPath, FL_STR_LEN(basePath), basePath, MAX_PATH, pathBuffer) == 0, "ShareRootBaseParentUtf8_Volume");
+	SIZE_T result = FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(currentPath), currentPath, FL_STR_LEN(basePath), basePath, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRoot), "ShareRootBaseParentUtf8_Current");
+}
+
+// Length of the server name and of the share name of the long share root tests. Together they make
+// the share root longer than MAX_PATH - 1 characters.
+#define FL_WIN32_FILE_PATH_UT_LONG_SHARE_NAME_LENGTH 130
+
+// Capacity of the buffers of the long share root tests, which hold a long share root with the
+// "\\?\UNC\" prefix, a separator and FL_WIN32_FILE_PATH_UT_RELATIVE_PATH.
+#define FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH 512
+
+// Writes "<prefix><server>\<share>" null-terminated to path, a buffer of
+// FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH characters, and returns its length. The server name
+// and the share name are FL_WIN32_FILE_PATH_UT_LONG_SHARE_NAME_LENGTH letters each.
+static SIZE_T FlWin32FilePathUtBuildLongShareRoot(const WCHAR* prefix, WCHAR* path)
+{
+	SIZE_T length = wcslen(prefix);
+	memcpy(path, prefix, length * sizeof(WCHAR));
+	for (size_t i = 0; i < FL_WIN32_FILE_PATH_UT_LONG_SHARE_NAME_LENGTH; i++)
+	{
+		path[length++] = L's';
+	}
+	path[length++] = L'\\';
+	for (size_t i = 0; i < FL_WIN32_FILE_PATH_UT_LONG_SHARE_NAME_LENGTH; i++)
+	{
+		path[length++] = L't';
+	}
+	path[length] = L'\0';
+	return length;
+}
+
+// A share root without a separator at its end whose fully qualified form is longer than MAX_PATH - 1
+// characters gets the "\\?\UNC\" prefix, or keeps it, and the separator, as a path and as a base
+// path.
+static void FlWin32FilePathUtShareRootLong(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const WCHAR* const prefixes[] = { L"\\\\", L"\\\\?\\UNC\\" };
+	static const WCHAR extendedUncPrefix[] = L"\\\\?\\UNC\\";
+	WCHAR expectedRoot[FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH];
+	WCHAR expectedRelative[FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH];
+	SIZE_T expectedRootLength = FlWin32FilePathUtBuildLongShareRoot(extendedUncPrefix, expectedRoot);
+	expectedRoot[expectedRootLength++] = L'\\';
+	expectedRoot[expectedRootLength] = L'\0';
+	memcpy(expectedRelative, expectedRoot, expectedRootLength * sizeof(WCHAR));
+	memcpy(expectedRelative + expectedRootLength, FL_WIN32_FILE_PATH_UT_RELATIVE_PATH, sizeof(FL_WIN32_FILE_PATH_UT_RELATIVE_PATH));
+
+	for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++)
+	{
+		WCHAR path[FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH];
+		WCHAR pathBuffer[FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH];
+		SIZE_T pathLength = FlWin32FilePathUtBuildLongShareRoot(prefixes[i], path);
+		size_t initialFailCount = *failCount;
+		FL_UT_CHECK(FlWin32GetFullyQualifiedPath(pathLength, path, 0, NULL, 0, NULL) == expectedRootLength, "ShareRootLong_RequiredLength");
+		SIZE_T result = FlWin32GetFullyQualifiedPath(pathLength, path, 0, NULL, FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH, pathBuffer);
+		FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, expectedRoot), "ShareRootLong_FullyQualified");
+		result = FlWin32GetVolumeDirectoryPath(pathLength, path, 0, NULL, FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH, pathBuffer);
+		FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, expectedRoot), "ShareRootLong_Volume");
+		result = FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(FL_WIN32_FILE_PATH_UT_RELATIVE_PATH), FL_WIN32_FILE_PATH_UT_RELATIVE_PATH, pathLength, path, FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH, pathBuffer);
+		FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, expectedRelative), "ShareRootLong_BaseFullyQualified");
+		if (*failCount != initialFailCount)
+		{
+			printf("  prefix: \"%ls\"\n", prefixes[i]);
+		}
+	}
+}
+
+// The UTF-8 counterpart of FlWin32FilePathUtBuildLongShareRoot.
+static SIZE_T FlWin32FilePathUtBuildLongShareRootUtf8(const char* prefix, char* path)
+{
+	SIZE_T length = strlen(prefix);
+	memcpy(path, prefix, length);
+	for (size_t i = 0; i < FL_WIN32_FILE_PATH_UT_LONG_SHARE_NAME_LENGTH; i++)
+	{
+		path[length++] = 's';
+	}
+	path[length++] = '\\';
+	for (size_t i = 0; i < FL_WIN32_FILE_PATH_UT_LONG_SHARE_NAME_LENGTH; i++)
+	{
+		path[length++] = 't';
+	}
+	path[length] = '\0';
+	return length;
+}
+
+static void FlWin32FilePathUtShareRootLongUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const char* const prefixes[] = { "\\\\", "\\\\?\\UNC\\" };
+	static const char extendedUncPrefix[] = "\\\\?\\UNC\\";
+	static const char relativePath[] = "foo";
+	char expectedRoot[FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH];
+	char expectedRelative[FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH];
+	SIZE_T expectedRootLength = FlWin32FilePathUtBuildLongShareRootUtf8(extendedUncPrefix, expectedRoot);
+	expectedRoot[expectedRootLength++] = '\\';
+	expectedRoot[expectedRootLength] = '\0';
+	memcpy(expectedRelative, expectedRoot, expectedRootLength);
+	memcpy(expectedRelative + expectedRootLength, relativePath, sizeof(relativePath));
+
+	for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++)
+	{
+		char path[FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH];
+		char pathBuffer[FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH];
+		SIZE_T pathLength = FlWin32FilePathUtBuildLongShareRootUtf8(prefixes[i], path);
+		size_t initialFailCount = *failCount;
+		FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(pathLength, path, 0, NULL, 0, NULL) == expectedRootLength, "ShareRootLongUtf8_RequiredLength");
+		SIZE_T result = FlWin32GetFullyQualifiedPathUtf8(pathLength, path, 0, NULL, FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH, pathBuffer);
+		FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRoot), "ShareRootLongUtf8_FullyQualified");
+		result = FlWin32GetVolumeDirectoryPathUtf8(pathLength, path, 0, NULL, FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH, pathBuffer);
+		FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRoot), "ShareRootLongUtf8_Volume");
+		result = FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(relativePath), relativePath, pathLength, path, FL_WIN32_FILE_PATH_UT_LONG_SHARE_BUFFER_LENGTH, pathBuffer);
+		FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRelative), "ShareRootLongUtf8_BaseFullyQualified");
+		if (*failCount != initialFailCount)
+		{
+			printf("  prefix: \"%s\"\n", prefixes[i]);
+		}
+	}
+}
+
+// A complete volume root that ends directly before a page that can not be accessed is found
+// without reading past it, as a path and as a base path.
+static void FlWin32FilePathUtEndGuardedRoot(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_END_GUARDED_ROOT_CASES) / sizeof(FL_WIN32_FILE_PATH_UT_END_GUARDED_ROOT_CASES[0]); i++)
+	{
+		const FlWin32FilePathUtEndGuardedRootCase* testCase = &FL_WIN32_FILE_PATH_UT_END_GUARDED_ROOT_CASES[i];
+		SIZE_T pathLength = wcslen(testCase->path);
+		void* pathBlock = NULL;
+		const WCHAR* path = (const WCHAR*)FlWin32FilePathUtEndGuardedCopy(testCase->path, pathLength * sizeof(WCHAR), &pathBlock);
+		FL_UT_CHECK(path != NULL, "EndGuardedRoot_Allocate");
+		if (path != NULL)
+		{
+			size_t initialFailCount = *failCount;
+			WCHAR pathBuffer[MAX_PATH];
+			FL_UT_CHECK(FlWin32IsPathFullyQualified(pathLength, path) == TRUE, "EndGuardedRoot_IsFullyQualified");
+			SIZE_T result = FlWin32GetVolumeDirectoryPath(pathLength, path, 0, NULL, MAX_PATH, pathBuffer);
+			FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, testCase->expectedVolume), "EndGuardedRoot_Volume");
+			result = FlWin32GetFullyQualifiedPath(pathLength, path, 0, NULL, MAX_PATH, pathBuffer);
+			FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, testCase->expectedFullyQualified), "EndGuardedRoot_FullyQualified");
+			result = FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(FL_WIN32_FILE_PATH_UT_RELATIVE_PATH), FL_WIN32_FILE_PATH_UT_RELATIVE_PATH, pathLength, path, MAX_PATH, pathBuffer);
+			FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, testCase->expectedVolume), "EndGuardedRoot_BaseVolume");
+			result = FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(FL_WIN32_FILE_PATH_UT_RELATIVE_PATH), FL_WIN32_FILE_PATH_UT_RELATIVE_PATH, pathLength, path, MAX_PATH, pathBuffer);
+			FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, testCase->expectedRelative), "EndGuardedRoot_BaseFullyQualified");
+			if (*failCount != initialFailCount)
+			{
+				printf("  path: \"%ls\"\n", testCase->path);
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(pathBlock);
+	}
+}
+
+static void FlWin32FilePathUtEndGuardedRootUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const char relativePath[] = "foo";
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_END_GUARDED_ROOT_CASES) / sizeof(FL_WIN32_FILE_PATH_UT_END_GUARDED_ROOT_CASES[0]); i++)
+	{
+		const FlWin32FilePathUtEndGuardedRootCase* testCase = &FL_WIN32_FILE_PATH_UT_END_GUARDED_ROOT_CASES[i];
+		char pathUtf8[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		char expectedVolume[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		char expectedFullyQualified[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		char expectedRelative[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		SIZE_T pathLength = FlWin32FilePathUtAsciiToUtf8(testCase->path, pathUtf8);
+		(void)FlWin32FilePathUtAsciiToUtf8(testCase->expectedVolume, expectedVolume);
+		(void)FlWin32FilePathUtAsciiToUtf8(testCase->expectedFullyQualified, expectedFullyQualified);
+		(void)FlWin32FilePathUtAsciiToUtf8(testCase->expectedRelative, expectedRelative);
+		void* pathBlock = NULL;
+		const char* path = (const char*)FlWin32FilePathUtEndGuardedCopy(pathUtf8, pathLength, &pathBlock);
+		FL_UT_CHECK(path != NULL, "EndGuardedRootUtf8_Allocate");
+		if (path != NULL)
+		{
+			size_t initialFailCount = *failCount;
+			char pathBuffer[MAX_PATH];
+			FL_UT_CHECK(FlWin32IsPathFullyQualifiedUtf8(pathLength, path) == TRUE, "EndGuardedRootUtf8_IsFullyQualified");
+			SIZE_T result = FlWin32GetVolumeDirectoryPathUtf8(pathLength, path, 0, NULL, MAX_PATH, pathBuffer);
+			FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedVolume), "EndGuardedRootUtf8_Volume");
+			result = FlWin32GetFullyQualifiedPathUtf8(pathLength, path, 0, NULL, MAX_PATH, pathBuffer);
+			FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedFullyQualified), "EndGuardedRootUtf8_FullyQualified");
+			result = FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(relativePath), relativePath, pathLength, path, MAX_PATH, pathBuffer);
+			FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedVolume), "EndGuardedRootUtf8_BaseVolume");
+			result = FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(relativePath), relativePath, pathLength, path, MAX_PATH, pathBuffer);
+			FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedRelative), "EndGuardedRootUtf8_BaseFullyQualified");
+			if (*failCount != initialFailCount)
+			{
+				printf("  path: \"%s\"\n", pathUtf8);
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(pathBlock);
+	}
+}
+
+// The base path may be NULL when its length is zero. An absolute path needs no base path, and a
+// relative path can not be resolved without one.
+static void FlWin32FilePathUtNullBasePath(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const WCHAR relativePath[] = L"foo";
+	static const WCHAR absolutePath[] = L"C:\\foo";
+	WCHAR pathBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(relativePath), relativePath, 0, NULL, MAX_PATH, pathBuffer) == 0, "NullBasePath_FullyQualifiedRelative");
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPath(0, L"", 0, NULL, MAX_PATH, pathBuffer) == 0, "NullBasePath_FullyQualifiedEmpty");
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(absolutePath), absolutePath, 0, NULL, 0, NULL) == FL_WSTR_LEN(absolutePath), "NullBasePath_FullyQualifiedRequiredLength");
+	SIZE_T result = FlWin32GetFullyQualifiedPath(FL_WSTR_LEN(absolutePath), absolutePath, 0, NULL, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, L"C:\\foo"), "NullBasePath_FullyQualifiedAbsolute");
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(relativePath), relativePath, 0, NULL, MAX_PATH, pathBuffer) == 0, "NullBasePath_VolumeRelative");
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPath(0, L"", 0, NULL, MAX_PATH, pathBuffer) == 0, "NullBasePath_VolumeEmpty");
+	result = FlWin32GetVolumeDirectoryPath(FL_WSTR_LEN(absolutePath), absolutePath, 0, NULL, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, L"C:\\"), "NullBasePath_VolumeAbsolute");
+}
+
+static void FlWin32FilePathUtNullBasePathUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const char relativePath[] = "foo";
+	static const char absolutePath[] = "C:\\foo";
+	char pathBuffer[MAX_PATH];
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(relativePath), relativePath, 0, NULL, MAX_PATH, pathBuffer) == 0, "NullBasePathUtf8_FullyQualifiedRelative");
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(0, "", 0, NULL, MAX_PATH, pathBuffer) == 0, "NullBasePathUtf8_FullyQualifiedEmpty");
+	FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(absolutePath), absolutePath, 0, NULL, 0, NULL) == FL_STR_LEN(absolutePath), "NullBasePathUtf8_FullyQualifiedRequiredLength");
+	SIZE_T result = FlWin32GetFullyQualifiedPathUtf8(FL_STR_LEN(absolutePath), absolutePath, 0, NULL, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, "C:\\foo"), "NullBasePathUtf8_FullyQualifiedAbsolute");
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(relativePath), relativePath, 0, NULL, MAX_PATH, pathBuffer) == 0, "NullBasePathUtf8_VolumeRelative");
+	FL_UT_CHECK(FlWin32GetVolumeDirectoryPathUtf8(0, "", 0, NULL, MAX_PATH, pathBuffer) == 0, "NullBasePathUtf8_VolumeEmpty");
+	result = FlWin32GetVolumeDirectoryPathUtf8(FL_STR_LEN(absolutePath), absolutePath, 0, NULL, MAX_PATH, pathBuffer);
+	FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, "C:\\"), "NullBasePathUtf8_VolumeAbsolute");
+}
+
+// A relative path can not be resolved against a base path that has no volume root, and nothing is
+// written outside the buffer of the caller. The base path ends directly before a page that can not
+// be accessed, so a read past its length faults.
+static void FlWin32FilePathUtNonAbsoluteBasePath(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS) / sizeof(FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS[0]); i++)
+	{
+		SIZE_T basePathLength = wcslen(FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS[i]);
+		void* basePathBlock = NULL;
+		const WCHAR* basePath = (const WCHAR*)FlWin32FilePathUtEndGuardedCopy(FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS[i], basePathLength * sizeof(WCHAR), &basePathBlock);
+		FL_UT_CHECK(basePath != NULL, "NonAbsoluteBasePath_Allocate");
+		for (size_t j = 0; basePath != NULL && j < sizeof(FL_WIN32_FILE_PATH_UT_RELATIVE_PATHS) / sizeof(FL_WIN32_FILE_PATH_UT_RELATIVE_PATHS[0]); j++)
+		{
+			const WCHAR* path = FL_WIN32_FILE_PATH_UT_RELATIVE_PATHS[j];
+			SIZE_T pathLength = wcslen(path);
+			WCHAR output[FL_WIN32_FILE_PATH_UT_GUARD_LENGTH + MAX_PATH + FL_WIN32_FILE_PATH_UT_GUARD_LENGTH];
+			for (size_t k = 0; k < sizeof(output) / sizeof(output[0]); k++)
+			{
+				output[k] = (WCHAR)FL_WIN32_FILE_PATH_UT_SENTINEL;
+			}
+
+			size_t initialFailCount = *failCount;
+			FL_UT_CHECK(FlWin32GetFullyQualifiedPath(pathLength, path, basePathLength, basePath, MAX_PATH, output + FL_WIN32_FILE_PATH_UT_GUARD_LENGTH) == 0, "NonAbsoluteBasePath_FullyQualified");
+			FL_UT_CHECK(FlWin32GetFullyQualifiedPath(pathLength, path, basePathLength, basePath, 0, NULL) == 0, "NonAbsoluteBasePath_FullyQualifiedRequiredLength");
+			FL_UT_CHECK(FlWin32GetVolumeDirectoryPath(pathLength, path, basePathLength, basePath, MAX_PATH, output + FL_WIN32_FILE_PATH_UT_GUARD_LENGTH) == 0, "NonAbsoluteBasePath_Volume");
+			BOOL isOutputUnwritten = TRUE;
+			for (size_t k = 0; k < sizeof(output) / sizeof(output[0]); k++)
+			{
+				if (output[k] != (WCHAR)FL_WIN32_FILE_PATH_UT_SENTINEL)
+				{
+					isOutputUnwritten = FALSE;
+				}
+			}
+			FL_UT_CHECK(isOutputUnwritten, "NonAbsoluteBasePath_Unwritten");
+			if (*failCount != initialFailCount)
+			{
+				printf("  path: \"%ls\" base path: \"%ls\"\n", path, FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS[i]);
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(basePathBlock);
+	}
+}
+
+static void FlWin32FilePathUtNonAbsoluteBasePathUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS) / sizeof(FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS[0]); i++)
+	{
+		char basePathUtf8[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		SIZE_T basePathLength = FlWin32FilePathUtAsciiToUtf8(FL_WIN32_FILE_PATH_UT_NON_ABSOLUTE_BASE_PATHS[i], basePathUtf8);
+		void* basePathBlock = NULL;
+		const char* basePath = (const char*)FlWin32FilePathUtEndGuardedCopy(basePathUtf8, basePathLength, &basePathBlock);
+		FL_UT_CHECK(basePath != NULL, "NonAbsoluteBasePathUtf8_Allocate");
+		for (size_t j = 0; basePath != NULL && j < sizeof(FL_WIN32_FILE_PATH_UT_RELATIVE_PATHS) / sizeof(FL_WIN32_FILE_PATH_UT_RELATIVE_PATHS[0]); j++)
+		{
+			char path[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+			SIZE_T pathLength = FlWin32FilePathUtAsciiToUtf8(FL_WIN32_FILE_PATH_UT_RELATIVE_PATHS[j], path);
+			char output[FL_WIN32_FILE_PATH_UT_GUARD_LENGTH + MAX_PATH + FL_WIN32_FILE_PATH_UT_GUARD_LENGTH];
+			memset(output, FL_WIN32_FILE_PATH_UT_SENTINEL, sizeof(output));
+
+			size_t initialFailCount = *failCount;
+			FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(pathLength, path, basePathLength, basePath, MAX_PATH, output + FL_WIN32_FILE_PATH_UT_GUARD_LENGTH) == 0, "NonAbsoluteBasePathUtf8_FullyQualified");
+			FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(pathLength, path, basePathLength, basePath, 0, NULL) == 0, "NonAbsoluteBasePathUtf8_FullyQualifiedRequiredLength");
+			FL_UT_CHECK(FlWin32GetVolumeDirectoryPathUtf8(pathLength, path, basePathLength, basePath, MAX_PATH, output + FL_WIN32_FILE_PATH_UT_GUARD_LENGTH) == 0, "NonAbsoluteBasePathUtf8_Volume");
+			BOOL isOutputUnwritten = TRUE;
+			for (size_t k = 0; k < sizeof(output); k++)
+			{
+				if (output[k] != FL_WIN32_FILE_PATH_UT_SENTINEL)
+				{
+					isOutputUnwritten = FALSE;
+				}
+			}
+			FL_UT_CHECK(isOutputUnwritten, "NonAbsoluteBasePathUtf8_Unwritten");
+			if (*failCount != initialFailCount)
+			{
+				printf("  path: \"%s\" base path: \"%s\"\n", path, basePathUtf8);
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(basePathBlock);
+	}
+}
+
+// A relative path resolved against a volume GUID base path keeps the "\\?\" prefix, without which a
+// volume GUID path is not valid, however short the result is. The base path ends directly before a
+// page that can not be accessed, so a read past its length faults.
+static void FlWin32FilePathUtVolumeGuidBasePath(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_VOLUME_GUID_BASE_CASES) / sizeof(FL_WIN32_FILE_PATH_UT_VOLUME_GUID_BASE_CASES[0]); i++)
+	{
+		const FlWin32FilePathUtVolumeGuidBaseCase* testCase = &FL_WIN32_FILE_PATH_UT_VOLUME_GUID_BASE_CASES[i];
+		SIZE_T pathLength = wcslen(testCase->path);
+		SIZE_T basePathLength = wcslen(testCase->basePath);
+		void* basePathBlock = NULL;
+		const WCHAR* basePath = (const WCHAR*)FlWin32FilePathUtEndGuardedCopy(testCase->basePath, basePathLength * sizeof(WCHAR), &basePathBlock);
+		FL_UT_CHECK(basePath != NULL, "VolumeGuidBasePath_Allocate");
+		if (basePath != NULL)
+		{
+			size_t initialFailCount = *failCount;
+			WCHAR pathBuffer[MAX_PATH];
+			SIZE_T result = FlWin32GetFullyQualifiedPath(pathLength, testCase->path, basePathLength, basePath, MAX_PATH, pathBuffer);
+			if (testCase->expected != NULL)
+			{
+				FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, testCase->expected), "VolumeGuidBasePath");
+				FL_UT_CHECK(FlWin32GetFullyQualifiedPath(pathLength, testCase->path, basePathLength, basePath, 0, NULL) == wcslen(testCase->expected), "VolumeGuidBasePath_RequiredLength");
+			}
+			else
+			{
+				FL_UT_CHECK(result == 0, "VolumeGuidBasePath_Rejected");
+			}
+			if (*failCount != initialFailCount)
+			{
+				printf("  path: \"%ls\" base path: \"%ls\"\n", testCase->path, testCase->basePath);
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(basePathBlock);
+	}
+}
+
+static void FlWin32FilePathUtVolumeGuidBasePathUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_VOLUME_GUID_BASE_CASES) / sizeof(FL_WIN32_FILE_PATH_UT_VOLUME_GUID_BASE_CASES[0]); i++)
+	{
+		const FlWin32FilePathUtVolumeGuidBaseCase* testCase = &FL_WIN32_FILE_PATH_UT_VOLUME_GUID_BASE_CASES[i];
+		char path[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		char basePathUtf8[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		char expected[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		SIZE_T pathLength = FlWin32FilePathUtAsciiToUtf8(testCase->path, path);
+		SIZE_T basePathLength = FlWin32FilePathUtAsciiToUtf8(testCase->basePath, basePathUtf8);
+		SIZE_T expectedLength = 0;
+		if (testCase->expected != NULL)
+		{
+			expectedLength = FlWin32FilePathUtAsciiToUtf8(testCase->expected, expected);
+		}
+		void* basePathBlock = NULL;
+		const char* basePath = (const char*)FlWin32FilePathUtEndGuardedCopy(basePathUtf8, basePathLength, &basePathBlock);
+		FL_UT_CHECK(basePath != NULL, "VolumeGuidBasePathUtf8_Allocate");
+		if (basePath != NULL)
+		{
+			size_t initialFailCount = *failCount;
+			char pathBuffer[MAX_PATH];
+			SIZE_T result = FlWin32GetFullyQualifiedPathUtf8(pathLength, path, basePathLength, basePath, MAX_PATH, pathBuffer);
+			if (testCase->expected != NULL)
+			{
+				FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expected), "VolumeGuidBasePathUtf8");
+				FL_UT_CHECK(FlWin32GetFullyQualifiedPathUtf8(pathLength, path, basePathLength, basePath, 0, NULL) == expectedLength, "VolumeGuidBasePathUtf8_RequiredLength");
+			}
+			else
+			{
+				FL_UT_CHECK(result == 0, "VolumeGuidBasePathUtf8_Rejected");
+			}
+			if (*failCount != initialFailCount)
+			{
+				printf("  path: \"%s\" base path: \"%s\"\n", path, basePathUtf8);
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(basePathBlock);
+	}
+}
+
+// ============================================================================
+// Volume GUID paths with the "\??\" prefix
+// ============================================================================
+
+// One case of the tests of volume GUID paths with the "\??\" prefix: a path, a base path or NULL
+// for none, whether the path is fully qualified, and its expected volume root and fully qualified
+// form, each NULL when the path is expected to be rejected.
+typedef struct FlWin32FilePathUtNtVolumeGuidCase
+{
+	const WCHAR* path;
+	const WCHAR* basePath;
+	BOOL isFullyQualified;
+	const WCHAR* expectedVolume;
+	const WCHAR* expectedFullyQualified;
+} FlWin32FilePathUtNtVolumeGuidCase;
+
+static const FlWin32FilePathUtNtVolumeGuidCase FL_WIN32_FILE_PATH_UT_NT_VOLUME_GUID_CASES[] =
+{
+	// The root and a path on the volume keep the "\??\" prefix, which a volume GUID path needs.
+	{ L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\", NULL, TRUE, L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\", L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\" },
+	{ L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\foo", NULL, TRUE, L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\", L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\foo" },
+
+	// The keyword is matched in any letter case, and the hexadecimal digits in either case.
+	{ L"\\??\\volume{ABCDEF01-ABCD-EF01-abcd-ef0123456789}\\foo/bar\\.\\baz\\..", NULL, FALSE, L"\\??\\volume{ABCDEF01-ABCD-EF01-abcd-ef0123456789}\\", L"\\??\\volume{ABCDEF01-ABCD-EF01-abcd-ef0123456789}\\foo\\bar" },
+
+	// ".." can not leave the root.
+	{ L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\..", NULL, FALSE, NULL, NULL },
+
+	// A root without its separator, a GUID with a character that is not a hexadecimal digit, and
+	// a misspelled keyword are not volume roots.
+	{ L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}", NULL, FALSE, NULL, NULL },
+	{ L"\\??\\Volume{1234567Z-1234-1234-1234-123456789abc}\\foo", NULL, FALSE, NULL, NULL },
+	{ L"\\??\\Volumx{12345678-1234-1234-1234-123456789abc}\\foo", NULL, FALSE, NULL, NULL },
+
+	// A relative path is resolved against a "\??\" volume GUID base path, which keeps its prefix.
+	{ L"foo", L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\dir", FALSE, L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\", L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\dir\\foo" },
+	{ L"..\\foo", L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\dir", FALSE, L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\", L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\foo" },
+	{ L"..", L"\\??\\Volume{12345678-1234-1234-1234-123456789abc}\\", FALSE, NULL, NULL }
+};
+
+// Volume GUID paths with the "\??\" prefix are recognized like those with the "\\?\" prefix. The
+// path and the base path end directly before a page that can not be accessed, so a read past their
+// lengths faults.
+static void FlWin32FilePathUtNtVolumeGuid(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_NT_VOLUME_GUID_CASES) / sizeof(FL_WIN32_FILE_PATH_UT_NT_VOLUME_GUID_CASES[0]); i++)
+	{
+		const FlWin32FilePathUtNtVolumeGuidCase* testCase = &FL_WIN32_FILE_PATH_UT_NT_VOLUME_GUID_CASES[i];
+		SIZE_T pathLength = wcslen(testCase->path);
+		SIZE_T basePathLength = (testCase->basePath != NULL) ? wcslen(testCase->basePath) : 0;
+		void* pathBlock = NULL;
+		void* basePathBlock = NULL;
+		const WCHAR* path = (const WCHAR*)FlWin32FilePathUtEndGuardedCopy(testCase->path, pathLength * sizeof(WCHAR), &pathBlock);
+		const WCHAR* basePath = (testCase->basePath != NULL) ? (const WCHAR*)FlWin32FilePathUtEndGuardedCopy(testCase->basePath, basePathLength * sizeof(WCHAR), &basePathBlock) : NULL;
+		FL_UT_CHECK(path != NULL && (testCase->basePath == NULL || basePath != NULL), "NtVolumeGuid_Allocate");
+		if (path != NULL && (testCase->basePath == NULL || basePath != NULL))
+		{
+			size_t initialFailCount = *failCount;
+			WCHAR pathBuffer[MAX_PATH];
+			FL_UT_CHECK(FlWin32IsPathFullyQualified(pathLength, path) == testCase->isFullyQualified, "NtVolumeGuid_IsFullyQualified");
+			SIZE_T result = FlWin32GetVolumeDirectoryPath(pathLength, path, basePathLength, basePath, MAX_PATH, pathBuffer);
+			if (testCase->expectedVolume != NULL)
+			{
+				FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, testCase->expectedVolume), "NtVolumeGuid_Volume");
+			}
+			else
+			{
+				FL_UT_CHECK(result == 0, "NtVolumeGuid_VolumeRejected");
+			}
+			result = FlWin32GetFullyQualifiedPath(pathLength, path, basePathLength, basePath, MAX_PATH, pathBuffer);
+			if (testCase->expectedFullyQualified != NULL)
+			{
+				FL_UT_CHECK(FlFilePathEqW(result, pathBuffer, testCase->expectedFullyQualified), "NtVolumeGuid_FullyQualified");
+			}
+			else
+			{
+				FL_UT_CHECK(result == 0, "NtVolumeGuid_FullyQualifiedRejected");
+			}
+			if (*failCount != initialFailCount)
+			{
+				printf("  path: \"%ls\" base path: \"%ls\"\n", testCase->path, (testCase->basePath != NULL) ? testCase->basePath : L"");
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(pathBlock);
+		FlWin32FilePathUtFreeGuardedCopy(basePathBlock);
+	}
+}
+
+static void FlWin32FilePathUtNtVolumeGuidUtf8(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	for (size_t i = 0; i < sizeof(FL_WIN32_FILE_PATH_UT_NT_VOLUME_GUID_CASES) / sizeof(FL_WIN32_FILE_PATH_UT_NT_VOLUME_GUID_CASES[0]); i++)
+	{
+		const FlWin32FilePathUtNtVolumeGuidCase* testCase = &FL_WIN32_FILE_PATH_UT_NT_VOLUME_GUID_CASES[i];
+		char pathUtf8[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		char basePathUtf8[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		char expectedVolume[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		char expectedFullyQualified[FL_WIN32_FILE_PATH_UT_UTF8_BUFFER_LENGTH];
+		SIZE_T pathLength = FlWin32FilePathUtAsciiToUtf8(testCase->path, pathUtf8);
+		SIZE_T basePathLength = 0;
+		basePathUtf8[0] = '\0';
+		if (testCase->basePath != NULL)
+		{
+			basePathLength = FlWin32FilePathUtAsciiToUtf8(testCase->basePath, basePathUtf8);
+		}
+		if (testCase->expectedVolume != NULL)
+		{
+			(void)FlWin32FilePathUtAsciiToUtf8(testCase->expectedVolume, expectedVolume);
+		}
+		if (testCase->expectedFullyQualified != NULL)
+		{
+			(void)FlWin32FilePathUtAsciiToUtf8(testCase->expectedFullyQualified, expectedFullyQualified);
+		}
+		void* pathBlock = NULL;
+		void* basePathBlock = NULL;
+		const char* path = (const char*)FlWin32FilePathUtEndGuardedCopy(pathUtf8, pathLength, &pathBlock);
+		const char* basePath = (testCase->basePath != NULL) ? (const char*)FlWin32FilePathUtEndGuardedCopy(basePathUtf8, basePathLength, &basePathBlock) : NULL;
+		FL_UT_CHECK(path != NULL && (testCase->basePath == NULL || basePath != NULL), "NtVolumeGuidUtf8_Allocate");
+		if (path != NULL && (testCase->basePath == NULL || basePath != NULL))
+		{
+			size_t initialFailCount = *failCount;
+			char pathBuffer[MAX_PATH];
+			FL_UT_CHECK(FlWin32IsPathFullyQualifiedUtf8(pathLength, path) == testCase->isFullyQualified, "NtVolumeGuidUtf8_IsFullyQualified");
+			SIZE_T result = FlWin32GetVolumeDirectoryPathUtf8(pathLength, path, basePathLength, basePath, MAX_PATH, pathBuffer);
+			if (testCase->expectedVolume != NULL)
+			{
+				FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedVolume), "NtVolumeGuidUtf8_Volume");
+			}
+			else
+			{
+				FL_UT_CHECK(result == 0, "NtVolumeGuidUtf8_VolumeRejected");
+			}
+			result = FlWin32GetFullyQualifiedPathUtf8(pathLength, path, basePathLength, basePath, MAX_PATH, pathBuffer);
+			if (testCase->expectedFullyQualified != NULL)
+			{
+				FL_UT_CHECK(FlFilePathEq8(result, pathBuffer, expectedFullyQualified), "NtVolumeGuidUtf8_FullyQualified");
+			}
+			else
+			{
+				FL_UT_CHECK(result == 0, "NtVolumeGuidUtf8_FullyQualifiedRejected");
+			}
+			if (*failCount != initialFailCount)
+			{
+				printf("  path: \"%s\" base path: \"%s\"\n", pathUtf8, basePathUtf8);
+			}
+		}
+		FlWin32FilePathUtFreeGuardedCopy(pathBlock);
+		FlWin32FilePathUtFreeGuardedCopy(basePathBlock);
+	}
+}
+
+// ============================================================================
 // Run function
 // ============================================================================
 
@@ -2487,7 +3354,7 @@ void FlWin32FilePathUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 	FL_UT_RUN_CASE(FlWin32FilePathUtIsNotFullyQualifiedExactMaxPath);
 	FL_UT_RUN_CASE(FlWin32FilePathUtIsFullyQualifiedExtendedPrefixLongPath);
 	FL_UT_RUN_CASE(FlWin32FilePathUtIsFullyQualifiedNtNamespaceUnc);
-	FL_UT_RUN_CASE(FlWin32FilePathUtIsNotFullyQualifiedUncNoTrailingSlash);
+	FL_UT_RUN_CASE(FlWin32FilePathUtIsFullyQualifiedUncNoTrailingSlash);
 
 	// FlWin32IsPathFullyQualifiedUtf8
 	FL_UT_RUN_CASE(FlWin32FilePathUtIsFullyQualifiedUtf8DriveRoot);
@@ -2517,7 +3384,7 @@ void FlWin32FilePathUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 	FL_UT_RUN_CASE(FlWin32FilePathUtIsNotFullyQualifiedUtf8ExactMaxPath);
 	FL_UT_RUN_CASE(FlWin32FilePathUtIsFullyQualifiedUtf8ExtendedPrefixLongPath);
 	FL_UT_RUN_CASE(FlWin32FilePathUtIsFullyQualifiedUtf8NtNamespaceUnc);
-	FL_UT_RUN_CASE(FlWin32FilePathUtIsNotFullyQualifiedUtf8UncNoTrailingSlash);
+	FL_UT_RUN_CASE(FlWin32FilePathUtIsFullyQualifiedUtf8UncNoTrailingSlash);
 	FL_UT_RUN_CASE(FlWin32FilePathUtIsNotFullyQualifiedUtf8MultiByteOverMaxPath);
 
 	// FlWin32GetFullyQualifiedPath
@@ -2739,4 +3606,26 @@ void FlWin32FilePathUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 	FL_UT_RUN_CASE(FlWin32FilePathUtInvalidRootExtendedVolumeGuidInvalidChar);
 	FL_UT_RUN_CASE(FlWin32FilePathUtInvalidRootExtendedVolumeGuidMissingBrace);
 	FL_UT_RUN_CASE(FlWin32FilePathUtInvalidRootExtendedVolumeWildcard);
+
+	// Input range and base path validation
+	FL_UT_RUN_CASE(FlWin32FilePathUtUnterminatedRootEndGuarded);
+	FL_UT_RUN_CASE(FlWin32FilePathUtUnterminatedRootEndGuardedUtf8);
+	FL_UT_RUN_CASE(FlWin32FilePathUtSeparatorAfterShare);
+	FL_UT_RUN_CASE(FlWin32FilePathUtSeparatorAfterShareUtf8);
+	FL_UT_RUN_CASE(FlWin32FilePathUtShareRootBaseParent);
+	FL_UT_RUN_CASE(FlWin32FilePathUtShareRootBaseParentUtf8);
+	FL_UT_RUN_CASE(FlWin32FilePathUtShareRootLong);
+	FL_UT_RUN_CASE(FlWin32FilePathUtShareRootLongUtf8);
+	FL_UT_RUN_CASE(FlWin32FilePathUtEndGuardedRoot);
+	FL_UT_RUN_CASE(FlWin32FilePathUtEndGuardedRootUtf8);
+	FL_UT_RUN_CASE(FlWin32FilePathUtNullBasePath);
+	FL_UT_RUN_CASE(FlWin32FilePathUtNullBasePathUtf8);
+	FL_UT_RUN_CASE(FlWin32FilePathUtNonAbsoluteBasePath);
+	FL_UT_RUN_CASE(FlWin32FilePathUtNonAbsoluteBasePathUtf8);
+	FL_UT_RUN_CASE(FlWin32FilePathUtVolumeGuidBasePath);
+	FL_UT_RUN_CASE(FlWin32FilePathUtVolumeGuidBasePathUtf8);
+
+	// Volume GUID paths with the "\??\" prefix
+	FL_UT_RUN_CASE(FlWin32FilePathUtNtVolumeGuid);
+	FL_UT_RUN_CASE(FlWin32FilePathUtNtVolumeGuidUtf8);
 }

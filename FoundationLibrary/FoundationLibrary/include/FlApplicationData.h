@@ -2,6 +2,9 @@
 	Application data directory library by Santtu S. Nyman.
 
 	Version history
+		version 0.13.0 2026-11-26
+			Relative paths are accepted by the file and directory functions and resolved against the
+			current directory.
 		version 0.12.0 2026-11-25
 			Added FlListDirectoryUtf8.
 		version 0.11.0 2026-11-24
@@ -326,12 +329,20 @@ HRESULT FlLoadFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 		The file is named by a UTF-16 path. The content is copied to the buffer as it is stored in
 		the file, as binary data: no character encoding conversion is made and no terminating null
 		character is appended.
-		The path must be fully qualified, as FlWin32IsPathFullyQualified defines it, except that it
-		may contain "." and ".." components and may be longer than MAX_PATH - 1 characters without
-		the "\\?\" extended-length prefix. The path is normalized with FlWin32GetFullyQualifiedPath
-		before the file is opened, which resolves those components and adds the prefix when it is
-		needed. Both "\" and "/" are accepted as path separators. A relative path is not accepted,
-		so the file that is loaded never depends on the current directory of the calling process.
+		The path is either fully qualified, as FlWin32IsPathFullyQualified defines it, except that
+		it may contain "." and ".." components and may be longer than MAX_PATH - 1 characters
+		without the "\\?\" extended-length prefix, or relative. A path is relative when it has no
+		volume root, such as "C:\" or "\\server\share\", and does not begin with the "\\?\"
+		prefix. A relative path is resolved against the current directory of the calling
+		process, as GetCurrentDirectoryW reports it during the call. The current directory is
+		shared by all threads of the process, so the file that a relative path names depends on the
+		current directory at the time of the call. A path that begins with a path separator, such
+		as "\file", or with a drive letter and a colon without a path separator after them, such as
+		"C:file", also has no volume root, and unlike in Windows it is resolved against the current
+		directory like any other relative path.
+		The path is normalized with FlWin32GetFullyQualifiedPath before the file is opened, which
+		resolves "." and ".." components and adds the "\\?\" prefix when it is needed. Both "\" and
+		"/" are accepted as path separators.
 		Only a file on a disk can be loaded. A path that names anything else, such as a pipe or a
 		device, is rejected.
 		The file is opened for reading and shared with other readers only. The function fails with
@@ -358,8 +369,9 @@ HRESULT FlLoadFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 			Must not be 0.
 
 		filePath:
-			Pointer to the fully qualified UTF-16 path of the file to load. The path does not need
-			to be null-terminated, and it must not contain a null character within filePathLength.
+			Pointer to the UTF-16 path of the file to load, which is fully qualified or relative to
+			the current directory. The path does not need to be null-terminated, and it must not
+			contain a null character within filePathLength.
 			Must not be NULL.
 
 		bufferSize:
@@ -392,10 +404,15 @@ HRESULT FlLoadFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 		Returns E_INVALIDARG if filePath is NULL, if filePathLength is 0, if filePath contains a
 		null character, if fileSize is NULL, or if buffer is NULL and bufferSize is not 0.
 		Returns E_OUTOFMEMORY if the temporary buffers for the path can not be allocated.
-		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path is not a fully qualified path.
+		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path can not be normalized to a fully
+		qualified path, such as when its ".." components lead above the root directory of its
+		volume, or above that of the current directory when the path is relative.
 		Returns HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE) if the path, or its normalized form
 		with the extended-length prefix, is longer than UNICODE_STRING_MAX_CHARS (32767)
-		characters.
+		characters. The normalized form of a relative path includes the current directory.
+		Returns another failure HRESULT, converted with HRESULT_FROM_WIN32 from the error that
+		GetCurrentDirectoryW reports, if the path is relative and the current directory can not be
+		retrieved.
 		Returns HRESULT_FROM_WIN32(ERROR_BAD_FILE_TYPE) if the path names something that is not a
 		file on a disk, such as a pipe or a device.
 		Returns HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE) if the size of the file can not be
@@ -419,9 +436,9 @@ HRESULT FlLoadFileUtf8(_In_ size_t filePathLength, _In_reads_(filePathLength) co
 		This function loads the entire content of a file into a buffer that the caller provides,
 		and reports the size of the file. The file is named by a UTF-8 path, which is converted
 		from UTF-8 to UTF-16 with FlConvertUtf8ToUtf16 and then loaded with FlLoadFileUtf16. That
-		function documents how the path is interpreted and how the file is loaded: the path must
-		be fully qualified, only a file on a disk can be loaded, and the file is shared with other
-		readers only.
+		function documents how the path is interpreted and how the file is loaded: the path is
+		fully qualified or relative to the current directory of the calling process, only a file
+		on a disk can be loaded, and the file is shared with other readers only.
 		The path must be valid UTF-8. A path that holds an invalid UTF-8 sequence is rejected
 		instead of being converted with the Unicode replacement character U+FFFD in place of the
 		sequence, because the converted path would name a different file. A path that holds the
@@ -450,8 +467,9 @@ HRESULT FlLoadFileUtf8(_In_ size_t filePathLength, _In_reads_(filePathLength) co
 			Must not be 0.
 
 		filePath:
-			Pointer to the fully qualified UTF-8 path of the file to load. The path does not need
-			to be null-terminated, and it must not contain a null character within filePathLength.
+			Pointer to the UTF-8 path of the file to load, which is fully qualified or relative to
+			the current directory. The path does not need to be null-terminated, and it must not
+			contain a null character within filePathLength.
 			Must not be NULL.
 
 		bufferSize:
@@ -521,13 +539,20 @@ HRESULT FlSaveFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 		while the data is being written, the system deletes the temporary file. Only if the rename
 		fails and the temporary file can then not be deleted either, which the function attempts
 		twice in different ways, is the temporary file left in the directory.
-		The path must be fully qualified, as FlWin32IsPathFullyQualified defines it, except that it
-		may contain "." and ".." components and may be longer than MAX_PATH - 1 characters without
-		the "\\?\" extended-length prefix. The path is normalized with FlWin32GetFullyQualifiedPath
-		before it is used, which resolves those components, removes path separators from the end of
-		the path and adds the prefix when it is needed. Both "\" and "/" are accepted as path
-		separators. A relative path is not accepted, so the file that is saved never depends on the
-		current directory of the calling process.
+		The path is either fully qualified, as FlWin32IsPathFullyQualified defines it, except that
+		it may contain "." and ".." components and may be longer than MAX_PATH - 1 characters
+		without the "\\?\" extended-length prefix, or relative. A path is relative when it has no
+		volume root, such as "C:\" or "\\server\share\", and does not begin with the "\\?\"
+		prefix. A relative path is resolved against the current directory of the calling
+		process, as GetCurrentDirectoryW reports it during the call. The current directory is
+		shared by all threads of the process, so the file that a relative path names depends on the
+		current directory at the time of the call. A path that begins with a path separator, such
+		as "\file", or with a drive letter and a colon without a path separator after them, such as
+		"C:file", also has no volume root, and unlike in Windows it is resolved against the current
+		directory like any other relative path.
+		The path is normalized with FlWin32GetFullyQualifiedPath before it is used, which resolves
+		"." and ".." components, removes path separators from the end of the path and adds the
+		"\\?\" prefix when it is needed. Both "\" and "/" are accepted as path separators.
 		The directory of the file must exist. The function does not create any directory.
 		Only a file on a disk can be saved. A path that names anything else, such as a pipe or a
 		device, is not saved: the system usually fails to create the temporary file next to it,
@@ -553,8 +578,9 @@ HRESULT FlSaveFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 			Must not be 0.
 
 		filePath:
-			Pointer to the fully qualified UTF-16 path of the file to save. The path does not need
-			to be null-terminated, and it must not contain a null character within filePathLength.
+			Pointer to the UTF-16 path of the file to save, which is fully qualified or relative to
+			the current directory. The path does not need to be null-terminated, and it must not
+			contain a null character within filePathLength.
 			Must not be NULL.
 
 		fileDataSize:
@@ -571,7 +597,12 @@ HRESULT FlSaveFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 		Returns E_INVALIDARG if filePath is NULL, if filePathLength is 0, if filePath contains a
 		null character, or if fileData is NULL and fileDataSize is not 0.
 		Returns E_OUTOFMEMORY if the temporary buffers for the paths can not be allocated.
-		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path is not a fully qualified path.
+		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path can not be normalized to a fully
+		qualified path, such as when its ".." components lead above the root directory of its
+		volume, or above that of the current directory when the path is relative.
+		Returns another failure HRESULT, converted with HRESULT_FROM_WIN32 from the error that
+		GetCurrentDirectoryW reports, if the path is relative and the current directory can not be
+		retrieved.
 		Returns HRESULT_FROM_WIN32(ERROR_INVALID_NAME) if the path has no file name, which is the
 		case when it names the root directory of a volume, such as "C:\". The system typically
 		reports the same error for a path that names an alternate data stream.
@@ -579,7 +610,7 @@ HRESULT FlSaveFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 		with the extended-length prefix, or the path of the temporary file is longer than
 		UNICODE_STRING_MAX_CHARS (32767) characters. The path of the temporary file is longer than
 		the path of the file when the file name is shorter than FL_RANDOM_FILE_NAME_LENGTH (8)
-		characters.
+		characters. The normalized form of a relative path includes the current directory.
 		Returns HRESULT_FROM_WIN32(ERROR_BAD_FILE_TYPE) if the system creates the temporary file as
 		something that is not a file on a disk. A path that names a pipe or a device usually fails
 		earlier, with the error that the system reports when the temporary file can not be created
@@ -606,12 +637,13 @@ HRESULT FlSaveFileUtf8(_In_ size_t filePathLength, _In_reads_(filePathLength) co
 		This function saves data to a file. The file is created if it does not exist, and it is
 		replaced if it does. The file is named by a UTF-8 path, which is converted from UTF-8 to
 		UTF-16 with FlConvertUtf8ToUtf16 and then saved with FlSaveFileUtf16. That function
-		documents how the path is interpreted and how the file is saved: the path must be fully
-		qualified, the directory of the file must exist, the data is written to a temporary file
-		with a random name in that directory and flushed to the disk, and the temporary file is
-		then renamed to the name of the file, which replaces a file that already has the name. The
-		path therefore names either the previous file or the complete new file at every moment,
-		and if the function fails, a file that already exists is left as it was.
+		documents how the path is interpreted and how the file is saved: the path is fully
+		qualified or relative to the current directory of the calling process, the directory of
+		the file must exist, the data is written to a temporary file with a random name in that
+		directory and flushed to the disk, and the temporary file is then renamed to the name of
+		the file, which replaces a file that already has the name. The path therefore names either
+		the previous file or the complete new file at every moment, and if the function fails, a
+		file that already exists is left as it was.
 		The path must be valid UTF-8. A path that holds an invalid UTF-8 sequence is rejected
 		instead of being converted with the Unicode replacement character U+FFFD in place of the
 		sequence, because the converted path would name a different file. A path that holds the
@@ -632,8 +664,9 @@ HRESULT FlSaveFileUtf8(_In_ size_t filePathLength, _In_reads_(filePathLength) co
 			Must not be 0.
 
 		filePath:
-			Pointer to the fully qualified UTF-8 path of the file to save. The path does not need
-			to be null-terminated, and it must not contain a null character within filePathLength.
+			Pointer to the UTF-8 path of the file to save, which is fully qualified or relative to
+			the current directory. The path does not need to be null-terminated, and it must not
+			contain a null character within filePathLength.
 			Must not be NULL.
 
 		fileDataSize:
@@ -690,14 +723,21 @@ HRESULT FlCreateDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 		"NUL", "COM1" or "LPT1", alone or followed by an extension. Windows would remove periods and
 		spaces from the end of a name, so such a name is rejected instead of being created as
 		something else.
-		The path must be fully qualified, as FlWin32IsPathFullyQualified defines it, except that it
-		may contain "." and ".." components and may be longer than MAX_PATH - 1 characters without
-		the "\\?\" extended-length prefix. The path is normalized with FlWin32GetFullyQualifiedPath,
-		which resolves those components and removes path separators from the end of the path, and
-		the function then uses it with the "\\?\" prefix whatever its length is. Both "\" and "/"
-		are accepted as path separators. A relative path is not accepted, so the directory that is
-		created never depends on the current directory of the calling process. A path in the device
-		namespace "\\.\" is not accepted either.
+		The path is either fully qualified, as FlWin32IsPathFullyQualified defines it, except that
+		it may contain "." and ".." components and may be longer than MAX_PATH - 1 characters
+		without the "\\?\" extended-length prefix, or relative. A path is relative when it has no
+		volume root, such as "C:\" or "\\server\share\", and does not begin with the "\\?\"
+		prefix. A relative path is resolved against the current directory of the calling
+		process, as GetCurrentDirectoryW reports it during the call. The current directory is
+		shared by all threads of the process, so the directory that a relative path names depends
+		on the current directory at the time of the call. A path that begins with a path separator,
+		such as "\dir", or with a drive letter and a colon without a path separator after them,
+		such as "C:dir", also has no volume root, and unlike in Windows it is resolved against the
+		current directory like any other relative path.
+		The path is normalized with FlWin32GetFullyQualifiedPath, which resolves "." and ".."
+		components and removes path separators from the end of the path, and the function then
+		uses it with the "\\?\" prefix whatever its length is. Both "\" and "/" are accepted as
+		path separators. A path in the device namespace "\\.\" is not accepted.
 		If another process creates directories of the same path at the same time, so that the
 		rename finds the real name already in use, the function removes what it created and tries
 		again from the directories that then exist, up to 4 times in all.
@@ -711,9 +751,9 @@ HRESULT FlCreateDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 			Must not be 0.
 
 		directoryPath:
-			Pointer to the fully qualified UTF-16 path of the directory to create. The path does not
-			need to be null-terminated, and it must not contain a null character within
-			directoryPathLength.
+			Pointer to the UTF-16 path of the directory to create, which is fully qualified or
+			relative to the current directory. The path does not need to be null-terminated, and it
+			must not contain a null character within directoryPathLength.
 			Must not be NULL.
 
 	Return value:
@@ -723,12 +763,18 @@ HRESULT FlCreateDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 		Returns E_INVALIDARG if directoryPath is NULL, if directoryPathLength is 0, or if
 		directoryPath contains a null character.
 		Returns E_OUTOFMEMORY if the temporary buffers for the paths can not be allocated.
-		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path is not a fully qualified path or
-		is a path in the device namespace.
+		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path can not be normalized to a fully
+		qualified path, such as when its ".." components lead above the root directory of its
+		volume, or above that of the current directory when the path is relative, or if it is a
+		path in the device namespace.
+		Returns another failure HRESULT, converted with HRESULT_FROM_WIN32 from the error that
+		GetCurrentDirectoryW reports, if the path is relative and the current directory can not be
+		retrieved. Nothing is created.
 		Returns HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE) if the path with the extended-length
 		prefix, or the path in which the first missing directory has its random name, is longer
 		than UNICODE_STRING_MAX_CHARS (32767) characters. The latter is longer when the name of the
-		first missing directory is shorter than FL_RANDOM_FILE_NAME_LENGTH (8) characters.
+		first missing directory is shorter than FL_RANDOM_FILE_NAME_LENGTH (8) characters. For a
+		relative path, both of these paths include the current directory.
 		Returns HRESULT_FROM_WIN32(ERROR_FILE_EXISTS) if the path names something that is not a
 		directory, such as a file. Nothing is created.
 		Returns HRESULT_FROM_WIN32(ERROR_DIRECTORY) if a part of the path that exists is not a
@@ -757,10 +803,11 @@ HRESULT FlCreateDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(direct
 		HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS). The directory is named by a UTF-8 path, which is
 		converted from UTF-8 to UTF-16 with FlConvertUtf8ToUtf16 and then created with
 		FlCreateDirectoryUtf16. That function documents how the path is interpreted and how the
-		directories are created: the path must be fully qualified, the names of the new
-		directories are validated before anything is created, the first missing directory is
-		created with a random name and the other missing directories inside it, and it is renamed
-		to its real name only when all of them exist, so the new directories appear at once.
+		directories are created: the path is fully qualified or relative to the current directory
+		of the calling process, the names of the new directories are validated before anything is
+		created, the first missing directory is created with a random name and the other missing
+		directories inside it, and it is renamed to its real name only when all of them exist, so
+		the new directories appear at once.
 		The path must be valid UTF-8. A path that holds an invalid UTF-8 sequence is rejected
 		instead of being converted with the Unicode replacement character U+FFFD in place of the
 		sequence, because the converted path would name a different directory. A path that holds
@@ -773,9 +820,9 @@ HRESULT FlCreateDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(direct
 			Must not be 0.
 
 		directoryPath:
-			Pointer to the fully qualified UTF-8 path of the directory to create. The path does not
-			need to be null-terminated, and it must not contain a null character within
-			directoryPathLength.
+			Pointer to the UTF-8 path of the directory to create, which is fully qualified or
+			relative to the current directory. The path does not need to be null-terminated, and it
+			must not contain a null character within directoryPathLength.
 			Must not be NULL.
 
 	Return value:
@@ -841,14 +888,24 @@ HRESULT FlDeleteDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 		POSIX delete semantics, such as NTFS on Windows 10 version 1709 and later. Elsewhere it is
 		removed only when its last handle is closed, and the directory that holds it can not be
 		deleted while the file is open.
-		The path must be fully qualified, as FlWin32IsPathFullyQualified defines it, except that it
-		may contain "." and ".." components and may be longer than MAX_PATH - 1 characters without
-		the "\\?\" extended-length prefix. The path is normalized with FlWin32GetFullyQualifiedPath,
-		which resolves those components and removes path separators from the end of the path, and
-		the function then uses it with the "\\?\" prefix whatever its length is. Both "\" and "/"
-		are accepted as path separators. A relative path is not accepted, so the directory that is
-		deleted never depends on the current directory of the calling process. A path in the device
-		namespace "\\.\" is not accepted, and the root directory of a volume can not be deleted.
+		The path is either fully qualified, as FlWin32IsPathFullyQualified defines it, except that
+		it may contain "." and ".." components and may be longer than MAX_PATH - 1 characters
+		without the "\\?\" extended-length prefix, or relative. A path is relative when it has no
+		volume root, such as "C:\" or "\\server\share\", and does not begin with the "\\?\"
+		prefix. A relative path is resolved against the current directory of the calling
+		process, as GetCurrentDirectoryW reports it during the call. The current directory is
+		shared by all threads of the process, so the directory that a relative path names depends
+		on the current directory at the time of the call. A path that begins with a path separator,
+		such as "\dir", or with a drive letter and a colon without a path separator after them,
+		such as "C:dir", also has no volume root, and unlike in Windows it is resolved against the
+		current directory like any other relative path. A relative path that names the current
+		directory itself, such as ".", can not be deleted, because the calling process has the
+		current directory open without delete sharing.
+		The path is normalized with FlWin32GetFullyQualifiedPath, which resolves "." and ".."
+		components and removes path separators from the end of the path, and the function then
+		uses it with the "\\?\" prefix whatever its length is. Both "\" and "/" are accepted as
+		path separators. A path in the device namespace "\\.\" is not accepted, and the root
+		directory of a volume can not be deleted.
 		The memory for the list grows with the number of entries in the directory. The function
 		has at most two handles open at a time.
 
@@ -859,9 +916,9 @@ HRESULT FlDeleteDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 			Must not be 0.
 
 		directoryPath:
-			Pointer to the fully qualified UTF-16 path of the directory to delete. The path does not
-			need to be null-terminated, and it must not contain a null character within
-			directoryPathLength.
+			Pointer to the UTF-16 path of the directory to delete, which is fully qualified or
+			relative to the current directory. The path does not need to be null-terminated, and it
+			must not contain a null character within directoryPathLength.
 			Must not be NULL.
 
 	Return value:
@@ -870,8 +927,13 @@ HRESULT FlDeleteDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 		directoryPath contains a null character.
 		Returns E_OUTOFMEMORY if the temporary buffers for the paths or the list of the content
 		can not be allocated. Nothing is deleted.
-		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path is not a fully qualified path or
-		is a path in the device namespace.
+		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path can not be normalized to a fully
+		qualified path, such as when its ".." components lead above the root directory of its
+		volume, or above that of the current directory when the path is relative, or if it is a
+		path in the device namespace. Nothing is deleted.
+		Returns another failure HRESULT, converted with HRESULT_FROM_WIN32 from the error that
+		GetCurrentDirectoryW reports, if the path is relative and the current directory can not be
+		retrieved. Nothing is deleted.
 		Returns HRESULT_FROM_WIN32(ERROR_INVALID_NAME) if the path names the root directory of a
 		volume, such as "C:\", or if the file system reports an entry whose name can not be part of
 		a path, such as a name that contains a path separator. Nothing is deleted.
@@ -881,7 +943,8 @@ HRESULT FlDeleteDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 		UNICODE_STRING_MAX_CHARS (32767) characters, or than the system accepts on the volume of the
 		directory, which is somewhat less, by an amount that depends on the volume. A path with the
 		random name is longer when the name of the directory is shorter than
-		FL_RANDOM_FILE_NAME_LENGTH (8) characters. Nothing is deleted.
+		FL_RANDOM_FILE_NAME_LENGTH (8) characters. For a relative path, all of these paths include
+		the current directory. Nothing is deleted.
 		Returns HRESULT_FROM_WIN32(ERROR_DIRECTORY) if the path names something that is not a
 		directory, such as a file, or names a link, such as a junction or a symbolic link. Nothing
 		is deleted.
@@ -920,11 +983,12 @@ HRESULT FlDeleteDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(direct
 		its subdirectories and everything that they contain. The directory is named by a UTF-8
 		path, which is converted from UTF-8 to UTF-16 with FlConvertUtf8ToUtf16 and then deleted
 		with FlDeleteDirectoryUtf16. That function documents how the path is interpreted and how
-		the directory is deleted: the path must be fully qualified, the whole content of the
-		directory is listed before anything is changed, the directory is then renamed to a random
-		name in its parent directory and its content is deleted only after that, so the path names
-		either the whole directory or nothing at every moment, a link is never followed, and what
-		can not be deleted after the rename is left under the random name.
+		the directory is deleted: the path is fully qualified or relative to the current directory
+		of the calling process, the whole content of the directory is listed before anything is
+		changed, the directory is then renamed to a random name in its parent directory and its
+		content is deleted only after that, so the path names either the whole directory or nothing
+		at every moment, a link is never followed, and what can not be deleted after the rename is
+		left under the random name.
 		The path must be valid UTF-8. A path that holds an invalid UTF-8 sequence is rejected
 		instead of being converted with the Unicode replacement character U+FFFD in place of the
 		sequence, because the converted path would name a different directory. A path that holds
@@ -939,9 +1003,9 @@ HRESULT FlDeleteDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(direct
 			Must not be 0.
 
 		directoryPath:
-			Pointer to the fully qualified UTF-8 path of the directory to delete. The path does not
-			need to be null-terminated, and it must not contain a null character within
-			directoryPathLength.
+			Pointer to the UTF-8 path of the directory to delete, which is fully qualified or
+			relative to the current directory. The path does not need to be null-terminated, and it
+			must not contain a null character within directoryPathLength.
 			Must not be NULL.
 
 	Return value:
@@ -1020,9 +1084,9 @@ HRESULT FlListDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(directo
 		path there. The list is therefore usable only where the function wrote it: a copy of the
 		buffer still points to the paths in the original buffer. The list owns nothing and needs no
 		operation to release it; the caller frees the buffer when it no longer needs the list.
-		The path of an entry is its fully qualified path with the "\\?\" extended-length prefix: the
-		normalized path of the directory, a "\" and the path of the entry relative to the
-		directory. For example, the file "File.bin" in the subdirectory "Sub" of the directory
+		The path of an entry is its fully qualified path with the "\\?\" extended-length prefix,
+		also when the path of the directory is relative: the normalized path of the directory, a
+		"\" and the path of the entry relative to the directory. For example, the file "File.bin" in the subdirectory "Sub" of the directory
 		"C:\Data" has the path "\\?\C:\Data\Sub\File.bin", and on a network share the path begins
 		with "\\?\UNC\server\share\". The prefix is always present, so the path names exactly that
 		entry whatever its length is, also when its name ends with a period or a space or is a
@@ -1062,15 +1126,23 @@ HRESULT FlListDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(directo
 		HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER) with a larger required size, in which case
 		the caller allocates a larger buffer and calls the function again. The list of an empty
 		directory takes sizeof(FlDirectoryEntryList) bytes.
-		The path must be fully qualified, as FlWin32IsPathFullyQualified defines it, except that it
-		may contain "." and ".." components and may be longer than MAX_PATH - 1 characters without
-		the "\\?\" extended-length prefix. The path is normalized with FlWin32GetFullyQualifiedPath,
-		which resolves those components and removes path separators from the end of the path, and
-		the function then uses it with the "\\?\" prefix whatever its length is. Both "\" and "/"
-		are accepted as path separators. A relative path is not accepted, so the directory that is
-		listed never depends on the current directory of the calling process. A path in the device
-		namespace "\\.\" is not accepted. The root directory of a volume, such as "C:\", can be
-		listed, and the paths of its entries then begin with "\\?\C:\".
+		The path is either fully qualified, as FlWin32IsPathFullyQualified defines it, except that
+		it may contain "." and ".." components and may be longer than MAX_PATH - 1 characters
+		without the "\\?\" extended-length prefix, or relative. A path is relative when it has no
+		volume root, such as "C:\" or "\\server\share\", and does not begin with the "\\?\"
+		prefix. A relative path is resolved against the current directory of the calling
+		process, as GetCurrentDirectoryW reports it during the call, so "." lists the current
+		directory. The current directory is shared by all threads of the process, so the directory
+		that a relative path names depends on the current directory at the time of the call. A
+		path that begins with a path separator, such as "\dir", or with a drive letter and a colon
+		without a path separator after them, such as "C:dir", also has no volume root, and unlike
+		in Windows it is resolved against the current directory like any other relative path.
+		The path is normalized with FlWin32GetFullyQualifiedPath, which resolves "." and ".."
+		components and removes path separators from the end of the path, and the function then
+		uses it with the "\\?\" prefix whatever its length is. Both "\" and "/" are accepted as
+		path separators. A path in the device namespace "\\.\" is not accepted. The root directory
+		of a volume, such as "C:\", can be listed, and the paths of its entries then begin with
+		"\\?\C:\".
 		The function allocates temporary memory, which grows with the number of entries in the
 		list, and it has at most one handle open at a time.
 
@@ -1081,9 +1153,9 @@ HRESULT FlListDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(directo
 			Must not be 0.
 
 		directoryPath:
-			Pointer to the fully qualified UTF-16 path of the directory to list. The path does not
-			need to be null-terminated, and it must not contain a null character within
-			directoryPathLength.
+			Pointer to the UTF-16 path of the directory to list, which is fully qualified or
+			relative to the current directory. The path does not need to be null-terminated, and it
+			must not contain a null character within directoryPathLength.
 			Must not be NULL.
 
 		recursive:
@@ -1125,13 +1197,18 @@ HRESULT FlListDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(directo
 		Returns E_OUTOFMEMORY if the temporary memory can not be allocated.
 		Returns HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW) if the size of the list can not be
 		represented in a size_t.
-		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path is not a fully qualified path or
-		is a path in the device namespace.
+		Returns HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) if the path can not be normalized to a fully
+		qualified path, such as when its ".." components lead above the root directory of its
+		volume, or above that of the current directory when the path is relative, or if it is a
+		path in the device namespace.
+		Returns another failure HRESULT, converted with HRESULT_FROM_WIN32 from the error that
+		GetCurrentDirectoryW reports, if the path is relative and the current directory can not be
+		retrieved.
 		Returns HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE) if the path with the extended-length
 		prefix, or the path of an entry, is longer than UNICODE_STRING_MAX_CHARS (32767)
 		characters, or if the path of a subdirectory whose content is to be listed is longer than
 		the system accepts on its volume, which is somewhat less, by an amount that depends on the
-		volume.
+		volume. For a relative path, all of these paths include the current directory.
 		Returns HRESULT_FROM_WIN32(ERROR_INVALID_NAME) if the file system reports an entry whose
 		name can not be part of a path, such as a name that contains a path separator.
 		Returns HRESULT_FROM_WIN32(ERROR_DIRECTORY) if the path names something that is not a
@@ -1201,7 +1278,9 @@ HRESULT FlListDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(director
 		in its subdirectories at any depth, a directory before everything that it contains, a link
 		never followed, and every path fully qualified with the "\\?\" extended-length prefix,
 		with "\" as its path separator and not null-terminated. A recursive list fails if any
-		subdirectory can not be opened or listed.
+		subdirectory can not be opened or listed. It also documents how the path of the directory
+		is interpreted: the path is fully qualified or relative to the current directory of the
+		calling process, and the paths of the entries are fully qualified in either case.
 		The buffer receives an FlDirectoryEntryListUtf8 structure: entryCount is the number of
 		entries, and entryList holds that many FlDirectoryEntryUtf8 structures. The paths of the
 		entries are stored in the same buffer after entryList, and the path member of every entry
@@ -1241,9 +1320,9 @@ HRESULT FlListDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(director
 			Must not be 0.
 
 		directoryPath:
-			Pointer to the fully qualified UTF-8 path of the directory to list. The path does not
-			need to be null-terminated, and it must not contain a null character within
-			directoryPathLength.
+			Pointer to the UTF-8 path of the directory to list, which is fully qualified or
+			relative to the current directory. The path does not need to be null-terminated, and it
+			must not contain a null character within directoryPathLength.
 			Must not be NULL.
 
 		recursive:

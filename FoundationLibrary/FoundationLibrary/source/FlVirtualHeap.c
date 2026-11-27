@@ -54,7 +54,7 @@
 				coalescing past the end of the region.
 
 		Block addresses are always == 8 (mod 16) because sizeof(FLVirtualHeap)
-		== 24 == 8 (mod 16) and the heap base is page-aligned (>=16 bytes).
+		== 40 == 8 (mod 16) and the heap base is page-aligned (>=16 bytes).
 		Therefore every payload pointer (block+8) is 16-byte aligned.
 
 		The epilogue occupies the last 8 bytes of the region (just a header
@@ -77,6 +77,43 @@
 			never decommits below it.  The layout above does not change; a
 			permanently committed heap simply starts with a larger spanning
 			free block.
+
+		Aligned allocation:
+
+			FlVirtualHeapAlignedAllocate and FlVirtualHeapAlignedReAllocate
+			place a block so that its payload (block+8) is a multiple of an
+			alignment larger than FL_VIRTUAL_HEAP_ALIGNMENT, up to the
+			allocation granularity, which the heap base is aligned to.  The
+			block format does not change: the header still sits directly in
+			front of the payload, so FlVirtualHeapFree, FlVirtualHeapValidate
+			and the coalescing code treat an aligned block like any other.
+
+			The aligned block is carved out of a free block F, behind a
+			leading part.  The leading part is either empty or a free block of
+			its own, so it must be at least FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE
+			bytes; when the first aligned position would leave only 16 or 32
+			bytes, the next aligned position is used instead.  The leading
+			part keeps F's address, and with it F's tree node, slot and color;
+			only its size shrinks.  Free space after the aligned block becomes
+			a new free block if it is at least the minimum block size and
+			joins the allocated block otherwise.  The leading part is never
+			larger than FL_VIRTUAL_HEAP_MAX_LEADING_SIZE(alignment), which is
+			alignment + 32 bytes.
+
+			F is chosen in up to four steps, which keep the search to one or
+			two tree descents in the common case:
+				1. The lowest-address free block of at least the block size,
+				   the one FlVirtualHeapAllocate would use, if the aligned
+				   block fits in it.
+				2. Otherwise the lowest-address free block of at least the
+				   block size plus FL_VIRTUAL_HEAP_MAX_LEADING_SIZE, which the
+				   aligned block fits in wherever it starts.
+				3. Only if there is no such block, an address-ordered search of
+				   all free blocks for one the aligned block fits in.  It can
+				   visit many blocks, but it only runs when the alternative is
+				   committing more memory or failing.
+				4. Otherwise the trailing free block is grown by exactly what
+				   the aligned block needs at its position.
 */
 
 #define WIN32_LEAN_AND_MEAN
@@ -100,6 +137,29 @@
 #define FL_VIRTUAL_HEAP_EPILOGUE_SIZE       ((size_t)8)
 #define FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE     sizeof(FLVirtualHeap)
 #define FL_VIRTUAL_HEAP_MIN_REGION_SIZE     (FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE + FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE + FL_VIRTUAL_HEAP_EPILOGUE_SIZE)
+#define FL_VIRTUAL_HEAP_HEADER_SIZE         ((size_t)8)
+
+// Largest requested size whose block size can be computed without overflow:
+// the size plus the header, rounded up to FL_VIRTUAL_HEAP_ALIGNMENT.
+#define FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE    (SIZE_MAX - FL_VIRTUAL_HEAP_HEADER_SIZE - ((size_t)FL_VIRTUAL_HEAP_ALIGNMENT - 1))
+
+// Largest leading free block that FlVirtualHeapInternalAlignedLeadingSize can
+// return for alignment A: A - 16 when only the alignment is missing, and up to
+// A + 32 when a 16 or 32 byte gap has to be pushed one alignment step further.
+#define FL_VIRTUAL_HEAP_MAX_LEADING_SIZE(A) ((A) + FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE - (size_t)FL_VIRTUAL_HEAP_ALIGNMENT)
+
+// Forces a static helper that the regular and the aligned allocation functions
+// share to be inlined into every caller, so that moving fast path code into
+// the helper does not add a call to the regular functions.
+#if defined(__clang__)
+#define FL_VIRTUAL_HEAP_FORCE_INLINE __inline__ __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define FL_VIRTUAL_HEAP_FORCE_INLINE __forceinline
+#elif defined(__GNUC__)
+#define FL_VIRTUAL_HEAP_FORCE_INLINE __inline__ __attribute__((always_inline))
+#else
+#error "Unsupported compiler"
+#endif
 
 // ---------- Block field access helpers ----------
 
@@ -753,6 +813,74 @@ static FLVirtualHeapNode* FlRbFindFit(FLVirtualHeapNode* root, size_t need)
 	return NULL;
 }
 
+// ---------- Aligned placement ----------
+
+// Returns the size of the leading free block that has to stay in front of a
+// block carved out of the free block at blockAddress for the carved block's
+// payload to be aligned to alignment. The result is zero when a block at
+// blockAddress already has an aligned payload, and otherwise at least
+// FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE, so that the leading part can stand as a free
+// block of its own. It is a multiple of FL_VIRTUAL_HEAP_ALIGNMENT and never
+// greater than FL_VIRTUAL_HEAP_MAX_LEADING_SIZE(alignment). alignment must be
+// a power of 2 greater than FL_VIRTUAL_HEAP_ALIGNMENT.
+static size_t FlVirtualHeapInternalAlignedLeadingSize(_In_ const void* blockAddress, _In_ size_t alignment)
+{
+	assert(FL_VIRTUAL_HEAP_IS_POSITIVE_POWER_OF_2(alignment) && alignment > (size_t)FL_VIRTUAL_HEAP_ALIGNMENT);
+	size_t misalignment = (size_t)(((uintptr_t)blockAddress + FL_VIRTUAL_HEAP_HEADER_SIZE) & (uintptr_t)(alignment - 1));
+	if (!misalignment)
+	{
+		return 0;
+	}
+	size_t leadingSize = alignment - misalignment;
+	if (leadingSize < FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE)
+	{
+		// 16 or 32 bytes are too few for a free block, so the carved block
+		// moves on to the next aligned position.
+		leadingSize += alignment;
+	}
+	return leadingSize;
+}
+
+// Returns non-zero if a block of need bytes whose payload is aligned to
+// alignment fits in the free block of node, behind the leading free block that
+// FlVirtualHeapInternalAlignedLeadingSize requires.
+static int FlVirtualHeapInternalAlignedFits(_In_ const FLVirtualHeapNode* node, _In_ size_t need, _In_ size_t alignment)
+{
+	size_t blockSize = FlRbNodeSelfSize(node);
+	size_t leadingSize = FlVirtualHeapInternalAlignedLeadingSize(FlVirtualHeapNodeBlock(node), alignment);
+	return leadingSize <= blockSize && need <= blockSize - leadingSize;
+}
+
+// Returns the lowest-address free block that a block of need bytes whose
+// payload is aligned to alignment fits in, or NULL. Unlike FlRbFindFit this
+// can not stop at the first block that is large enough, because the alignment
+// may not fit in it, so it may visit every free block of at least need bytes.
+// Subtrees whose largest block is smaller than need are skipped.
+static FLVirtualHeapNode* FlRbFindAlignedFit(FLVirtualHeapNode* root, size_t need, size_t alignment)
+{
+	if (!root)
+	{
+		return NULL;
+	}
+	if (root->left && root->left->subtreeMax >= need)
+	{
+		FLVirtualHeapNode* result = FlRbFindAlignedFit(root->left, need, alignment);
+		if (result)
+		{
+			return result;
+		}
+	}
+	if (FlVirtualHeapInternalAlignedFits(root, need, alignment))
+	{
+		return root;
+	}
+	if (root->right && root->right->subtreeMax >= need)
+	{
+		return FlRbFindAlignedFit(root->right, need, alignment);
+	}
+	return NULL;
+}
+
 // ---------- Platform helpers ----------
 
 _Success_(return != 0) static int FlVirtualHeapInternalGetSystemMemoryInformation(
@@ -1006,46 +1134,56 @@ void FlVirtualHeapDelete(_In_ FLVirtualHeap* heap)
 	FlVirtualHeapInternalFreeMemory(heap);
 }
 
+// Returns the address of the free block that ends at the epilogue and stores
+// its size in trailingSize. If the block in front of the epilogue is
+// allocated, returns the address of the epilogue itself, where
+// FlVirtualHeapInternalGrow starts a new trailing free block, and stores zero
+// in trailingSize.
+static void* FlVirtualHeapInternalTrailingBlock(_In_ const FLVirtualHeap* heap, _Out_ size_t* trailingSize)
+{
+	void* epilogueBlock = FlVirtualHeapEpilogueBlock(heap);
+	if (FlVirtualHeapIsPrevAllocated(*FlVirtualHeapHeaderAt(epilogueBlock)))
+	{
+		*trailingSize = 0;
+		return epilogueBlock;
+	}
+	size_t footerWord = *(size_t*)((uintptr_t)epilogueBlock - 8);
+	size_t blockSize = FlVirtualHeapBlockSize(footerWord);
+	*trailingSize = blockSize;
+	return (void*)((uintptr_t)epilogueBlock - blockSize);
+}
+
 // Ensures at least additionalNeeded bytes of free space exist immediately
 // before the epilogue, committing more memory in allocationGranularity
-// increments if necessary. Returns non-zero on success, zero if doing so
-// would exceed regionReservedSize.
+// increments if necessary. The trailing free block keeps the address that
+// FlVirtualHeapInternalTrailingBlock returned before the call. Returns
+// non-zero on success, zero if doing so would exceed regionReservedSize or
+// committing fails.
 static int FlVirtualHeapInternalGrow(_Inout_ FLVirtualHeap* heap, _In_ size_t additionalNeeded)
 {
-	void* oldEpilogue = FlVirtualHeapEpilogueBlock(heap);
-	size_t epilogueHeaderWord = *FlVirtualHeapHeaderAt(oldEpilogue);
-
-	void* trailingBlock;
 	size_t trailingSize;
-	size_t trailingPreservedFlags;
-	if (FlVirtualHeapIsPrevAllocated(epilogueHeaderWord))
-	{
-		trailingBlock = oldEpilogue;
-		trailingSize = 0;
-		trailingPreservedFlags = FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG;
-	}
-	else
-	{
-		size_t footerWord = *(size_t*)((uintptr_t)oldEpilogue - 8);
-		trailingSize = FlVirtualHeapBlockSize(footerWord);
-		trailingBlock = (void*)((uintptr_t)oldEpilogue - trailingSize);
-		// The color comes along too: an existing trailing free block keeps its
-		// node, and therefore its color, across the growth.
-		trailingPreservedFlags = *FlVirtualHeapHeaderAt(trailingBlock) &
-			(FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG | FL_VIRTUAL_HEAP_RED_FLAG);
-	}
+	void* trailingBlock = FlVirtualHeapInternalTrailingBlock(heap, &trailingSize);
+
+	// The color comes along too: an existing trailing free block keeps its
+	// node, and therefore its color, across the growth.
+	size_t trailingPreservedFlags = trailingSize ?
+		(*FlVirtualHeapHeaderAt(trailingBlock) & (FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG | FL_VIRTUAL_HEAP_RED_FLAG)) :
+		FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG;
 
 	if (additionalNeeded <= trailingSize)
 	{
 		return 1;
 	}
 
+	// Checked before rounding up: the uncommitted size is a multiple of the
+	// allocation granularity, so a shortfall that fits in it also rounds up
+	// without overflow and without exceeding it.
 	size_t shortfall = additionalNeeded - trailingSize;
-	size_t growAmount = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(shortfall, heap->allocationGranularity);
-	if (growAmount > heap->regionReservedSize - heap->regionCommittedSize)
+	if (shortfall > heap->regionReservedSize - heap->regionCommittedSize)
 	{
 		return 0;
 	}
+	size_t growAmount = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(shortfall, heap->allocationGranularity);
 
 	void* commitAddress = (void*)((uintptr_t)heap + heap->regionCommittedSize);
 	if (!FlVirtualHeapInternalCommitRange(commitAddress, growAmount))
@@ -1120,43 +1258,33 @@ static void FlVirtualHeapInternalShrink(_Inout_ FLVirtualHeap* heap, _In_ void* 
 	*(size_t*)FlVirtualHeapEpilogueBlock(heap) = FL_VIRTUAL_HEAP_ALLOCATED_FLAG;
 }
 
-_Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapAllocate(_Inout_ FLVirtualHeap* heap, _In_ size_t size)
+// Returns the size of the block that holds a payload of size bytes: the
+// payload plus the header, rounded up to FL_VIRTUAL_HEAP_ALIGNMENT and never
+// less than FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE. size must not be greater than
+// FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE.
+static size_t FlVirtualHeapInternalBlockSizeForPayload(_In_ size_t size)
 {
-	assert(heap);
-
-	if (!size)
+	assert(size <= FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE);
+	size_t blockSize = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(size + FL_VIRTUAL_HEAP_HEADER_SIZE, (size_t)FL_VIRTUAL_HEAP_ALIGNMENT);
+	if (blockSize < FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE)
 	{
-		return NULL;
+		blockSize = FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE;
 	}
+	return blockSize;
+}
 
-	if (size > (SIZE_MAX - 8 - 15))
-	{
-		return NULL;
-	}
-	size_t need = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(size + 8, 16);
-	if (need < FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE)
-	{
-		need = FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE;
-	}
-
-	FLVirtualHeapNode* fitNode = FlRbFindFit(heap->treeRoot, need);
-	if (!fitNode)
-	{
-		if (!FlVirtualHeapInternalGrow(heap, need))
-		{
-			return NULL;
-		}
-		fitNode = FlRbFindFit(heap->treeRoot, need);
-		if (!fitNode)
-		{
-			return NULL;
-		}
-	}
-
+// Turns the start of the free block of fitNode, which must be at least need
+// bytes, into an allocated block of need bytes and returns its payload. The
+// rest of the free block stays free if it is at least
+// FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE bytes and joins the allocated block otherwise.
+static FL_VIRTUAL_HEAP_FORCE_INLINE void* FlVirtualHeapInternalAllocateFromBlock(_Inout_ FLVirtualHeap* heap, _Inout_ FLVirtualHeapNode* fitNode, _In_ size_t need)
+{
 	void* blockAddress = FlVirtualHeapNodeBlock(fitNode);
 	size_t headerWord = *FlVirtualHeapHeaderAt(blockAddress);
 	size_t blockSize = FlVirtualHeapBlockSize(headerWord);
 	size_t prevAllocatedFlag = headerWord & FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG;
+
+	assert(!FlVirtualHeapIsAllocated(headerWord) && need <= blockSize);
 
 	size_t remainder = blockSize - need;
 	if (remainder >= FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE)
@@ -1181,6 +1309,165 @@ _Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtu
 	}
 
 	return FlVirtualHeapBlockPayload(blockAddress);
+}
+
+// Allocates a block of need bytes whose payload is aligned to alignment from
+// the free block of fitNode, which the aligned block must fit in (see
+// FlVirtualHeapInternalAlignedFits), and returns its payload. The part of the
+// free block in front of the aligned block stays free at the original
+// address; see "Aligned allocation" in the implementation notes.
+static void* FlVirtualHeapInternalAllocateFromBlockAligned(_Inout_ FLVirtualHeap* heap, _Inout_ FLVirtualHeapNode* fitNode, _In_ size_t need, _In_ size_t alignment)
+{
+	void* leadingBlock = FlVirtualHeapNodeBlock(fitNode);
+	size_t leadingSize = FlVirtualHeapInternalAlignedLeadingSize(leadingBlock, alignment);
+	if (!leadingSize)
+	{
+		return FlVirtualHeapInternalAllocateFromBlock(heap, fitNode, need);
+	}
+
+	size_t headerWord = *FlVirtualHeapHeaderAt(leadingBlock);
+	size_t blockSize = FlVirtualHeapBlockSize(headerWord);
+
+	assert(!FlVirtualHeapIsAllocated(headerWord));
+	assert(leadingSize >= FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE && leadingSize <= blockSize && need <= blockSize - leadingSize);
+
+	// The leading part keeps the free block's address, so its node keeps its
+	// slot in the address-ordered tree and its color; only its size shrinks,
+	// which only the subtreeMax augmentation has to see. Its new footer and the
+	// header of the aligned block both lie past the node, because the leading
+	// part is at least FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE bytes.
+	FlVirtualHeapWriteFreeBlock(leadingBlock, leadingSize,
+		headerWord & (FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG | FL_VIRTUAL_HEAP_RED_FLAG));
+	FlRbRefreshAugmentationUpward(fitNode);
+
+	// The block in front of the aligned block is free, so its PREV_ALLOCATED
+	// flag stays clear.
+	void* blockAddress = (void*)((uintptr_t)leadingBlock + leadingSize);
+	size_t remainder = blockSize - leadingSize - need;
+	if (remainder >= FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE)
+	{
+		FlVirtualHeapWriteBlockHeader(blockAddress, need, FL_VIRTUAL_HEAP_ALLOCATED_FLAG);
+
+		// The original slot belongs to the leading part, so the tail needs a
+		// node of its own. Nothing free lies between the two, so the insertion
+		// lands right after the leading part in address order. The block after
+		// the tail followed a free block before and still does, so its
+		// PREV_ALLOCATED flag is already clear.
+		void* tailBlock = (void*)((uintptr_t)blockAddress + need);
+		FlVirtualHeapWriteFreeBlock(tailBlock, remainder, FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG);
+		FlRbInsert(heap, FlVirtualHeapBlockNode(tailBlock));
+	}
+	else
+	{
+		size_t allocatedSize = blockSize - leadingSize;
+		FlVirtualHeapWriteBlockHeader(blockAddress, allocatedSize, FL_VIRTUAL_HEAP_ALLOCATED_FLAG);
+		FlVirtualHeapSetNextPrevAllocated(blockAddress, allocatedSize, FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG);
+	}
+
+	return FlVirtualHeapBlockPayload(blockAddress);
+}
+
+// Allocates size bytes whose payload is aligned to alignment and returns the
+// payload, or NULL if the heap can not hold the block. alignment must be a
+// power of 2 greater than FL_VIRTUAL_HEAP_ALIGNMENT and not greater than the
+// allocation granularity. size must not be zero and must not be greater than
+// FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE - FL_VIRTUAL_HEAP_MAX_LEADING_SIZE(alignment),
+// which keeps every size computed here free of overflow. The free block is
+// chosen as described in "Aligned allocation" in the implementation notes.
+static void* FlVirtualHeapInternalAllocateAligned(_Inout_ FLVirtualHeap* heap, _In_ size_t size, _In_ size_t alignment)
+{
+	assert(FL_VIRTUAL_HEAP_IS_POSITIVE_POWER_OF_2(alignment) && alignment > (size_t)FL_VIRTUAL_HEAP_ALIGNMENT && alignment <= heap->allocationGranularity);
+	size_t maximumLeadingSize = FL_VIRTUAL_HEAP_MAX_LEADING_SIZE(alignment);
+	assert(size && size <= FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE - maximumLeadingSize);
+
+	size_t need = FlVirtualHeapInternalBlockSizeForPayload(size);
+
+	// 1. The block FlVirtualHeapAllocate would use, if the alignment fits in it.
+	FLVirtualHeapNode* fitNode = FlRbFindFit(heap->treeRoot, need);
+	if (fitNode && !FlVirtualHeapInternalAlignedFits(fitNode, need, alignment))
+	{
+		// 2. The lowest-address block that fits however it is aligned.
+		fitNode = FlRbFindFit(heap->treeRoot, need + maximumLeadingSize);
+		if (!fitNode)
+		{
+			// 3. Every free block, before committing more memory.
+			fitNode = FlRbFindAlignedFit(heap->treeRoot, need, alignment);
+		}
+	}
+
+	if (!fitNode)
+	{
+		// 4. Grow the trailing free block by exactly what the aligned block
+		// needs at its position. Whether FlVirtualHeapInternalGrow extends the
+		// existing trailing free block or creates one, it starts at
+		// trailingBlock.
+		size_t trailingSize;
+		void* trailingBlock = FlVirtualHeapInternalTrailingBlock(heap, &trailingSize);
+		size_t requiredSize = FlVirtualHeapInternalAlignedLeadingSize(trailingBlock, alignment) + need;
+		if (!FlVirtualHeapInternalGrow(heap, requiredSize))
+		{
+			return NULL;
+		}
+		fitNode = FlVirtualHeapBlockNode(trailingBlock);
+		if (FlVirtualHeapIsAllocated(*FlVirtualHeapHeaderAt(trailingBlock)) ||
+			!FlVirtualHeapInternalAlignedFits(fitNode, need, alignment))
+		{
+			return NULL;
+		}
+	}
+
+	return FlVirtualHeapInternalAllocateFromBlockAligned(heap, fitNode, need, alignment);
+}
+
+_Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapAllocate(_Inout_ FLVirtualHeap* heap, _In_ size_t size)
+{
+	assert(heap);
+
+	if (!size)
+	{
+		return NULL;
+	}
+
+	if (size > FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE)
+	{
+		return NULL;
+	}
+	size_t need = FlVirtualHeapInternalBlockSizeForPayload(size);
+
+	FLVirtualHeapNode* fitNode = FlRbFindFit(heap->treeRoot, need);
+	if (!fitNode)
+	{
+		if (!FlVirtualHeapInternalGrow(heap, need))
+		{
+			return NULL;
+		}
+		fitNode = FlRbFindFit(heap->treeRoot, need);
+		if (!fitNode)
+		{
+			return NULL;
+		}
+	}
+
+	return FlVirtualHeapInternalAllocateFromBlock(heap, fitNode, need);
+}
+
+_Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapAlignedAllocate(_Inout_ FLVirtualHeap* heap, _In_ size_t size, _In_ size_t alignment)
+{
+	assert(heap);
+
+	if (!FL_VIRTUAL_HEAP_IS_POSITIVE_POWER_OF_2(alignment) || alignment > heap->allocationGranularity)
+	{
+		return NULL;
+	}
+	if (alignment <= (size_t)FL_VIRTUAL_HEAP_ALIGNMENT)
+	{
+		return FlVirtualHeapAllocate(heap, size);
+	}
+	if (!size || size > FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE - FL_VIRTUAL_HEAP_MAX_LEADING_SIZE(alignment))
+	{
+		return NULL;
+	}
+	return FlVirtualHeapInternalAllocateAligned(heap, size, alignment);
 }
 
 void FlVirtualHeapFree(_Inout_ FLVirtualHeap* heap, _Pre_maybenull_ _Post_invalid_ void* allocation)
@@ -1277,47 +1564,19 @@ void FlVirtualHeapFree(_Inout_ FLVirtualHeap* heap, _Pre_maybenull_ _Post_invali
 	}
 }
 
-_Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapReAllocate(
-	_Inout_ FLVirtualHeap* heap,
-	_Pre_maybenull_ _Post_invalid_ void* allocation,
-	_In_ size_t size)
+// Tries to resize the allocated block at blockAddress, whose size is blockSize
+// and whose header carries prevAllocatedFlag, to need bytes without moving it:
+// shrinks it in place, splitting off a free tail, or grows it into the free
+// block after it, committing more memory first when that block ends the heap.
+// Returns non-zero if the block now holds need bytes at the same address.
+// Returns zero if the block has to move, and in that case leaves the block and
+// its header untouched.
+//
+// The caller passes the size and the flag rather than the header word so that
+// FlVirtualHeapReAllocate can compute them in the same order as before this
+// code became a shared helper, which keeps its generated code unchanged.
+static FL_VIRTUAL_HEAP_FORCE_INLINE int FlVirtualHeapInternalResizeInPlace(_Inout_ FLVirtualHeap* heap, _Inout_ void* blockAddress, _In_ size_t blockSize, _In_ size_t prevAllocatedFlag, _In_ size_t need)
 {
-	assert(heap);
-
-	if (!allocation)
-	{
-		return FlVirtualHeapAllocate(heap, size);
-	}
-
-	if (!size)
-	{
-		FlVirtualHeapFree(heap, allocation);
-		return NULL;
-	}
-
-	assert(((uintptr_t)allocation & 0xF) == 0);
-	assert((uintptr_t)allocation >= (uintptr_t)FlVirtualHeapFirstBlock(heap) + 8);
-	assert((uintptr_t)allocation < (uintptr_t)FlVirtualHeapEpilogueBlock(heap));
-
-	void* blockAddress = FlVirtualHeapPayloadBlock(allocation);
-	size_t headerWord = *FlVirtualHeapHeaderAt(blockAddress);
-
-	assert(FlVirtualHeapIsAllocated(headerWord));
-
-	size_t blockSize = FlVirtualHeapBlockSize(headerWord);
-	size_t prevAllocatedFlag = headerWord & FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG;
-	size_t currentPayloadSize = blockSize - 8;
-
-	if (size > (SIZE_MAX - 8 - 15))
-	{
-		return NULL;
-	}
-	size_t need = FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(size + 8, 16);
-	if (need < FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE)
-	{
-		need = FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE;
-	}
-
 	// Shrink in place.
 	if (need <= blockSize)
 	{
@@ -1354,7 +1613,7 @@ _Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_
 				FlVirtualHeapInternalShrink(heap, tailBlock);
 			}
 		}
-		return allocation;
+		return 1;
 	}
 
 	// Grow in place: absorb the immediately following free block, growing the
@@ -1402,8 +1661,53 @@ _Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_
 				FlVirtualHeapWriteBlockHeader(blockAddress, combinedSize, prevAllocatedFlag | FL_VIRTUAL_HEAP_ALLOCATED_FLAG);
 				FlVirtualHeapSetNextPrevAllocated(blockAddress, combinedSize, FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG);
 			}
-			return allocation;
+			return 1;
 		}
+	}
+
+	return 0;
+}
+
+_Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapReAllocate(
+	_Inout_ FLVirtualHeap* heap,
+	_Pre_maybenull_ _Post_invalid_ void* allocation,
+	_In_ size_t size)
+{
+	assert(heap);
+
+	if (!allocation)
+	{
+		return FlVirtualHeapAllocate(heap, size);
+	}
+
+	if (!size)
+	{
+		FlVirtualHeapFree(heap, allocation);
+		return NULL;
+	}
+
+	assert(((uintptr_t)allocation & 0xF) == 0);
+	assert((uintptr_t)allocation >= (uintptr_t)FlVirtualHeapFirstBlock(heap) + 8);
+	assert((uintptr_t)allocation < (uintptr_t)FlVirtualHeapEpilogueBlock(heap));
+
+	void* blockAddress = FlVirtualHeapPayloadBlock(allocation);
+	size_t headerWord = *FlVirtualHeapHeaderAt(blockAddress);
+
+	assert(FlVirtualHeapIsAllocated(headerWord));
+
+	size_t blockSize = FlVirtualHeapBlockSize(headerWord);
+	size_t prevAllocatedFlag = headerWord & FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG;
+	size_t currentPayloadSize = blockSize - FL_VIRTUAL_HEAP_HEADER_SIZE;
+
+	if (size > FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE)
+	{
+		return NULL;
+	}
+	size_t need = FlVirtualHeapInternalBlockSizeForPayload(size);
+
+	if (FlVirtualHeapInternalResizeInPlace(heap, blockAddress, blockSize, prevAllocatedFlag, need))
+	{
+		return allocation;
 	}
 
 	// Fallback: allocate new, copy, free old.
@@ -1412,6 +1716,71 @@ _Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_
 	{
 		return NULL;
 	}
+	size_t copySize = currentPayloadSize < size ? currentPayloadSize : size;
+	memcpy(newAllocation, allocation, copySize);
+	FlVirtualHeapFree(heap, allocation);
+	return newAllocation;
+}
+
+_Success_(return != NULL || size == 0) _Ret_maybenull_ _Post_writable_byte_size_(size) DECLSPEC_ALLOCATOR void* FlVirtualHeapAlignedReAllocate(
+	_Inout_ FLVirtualHeap* heap,
+	_Pre_maybenull_ _Post_invalid_ void* allocation,
+	_In_ size_t size,
+	_In_ size_t alignment)
+{
+	assert(heap);
+
+	if (!allocation)
+	{
+		return FlVirtualHeapAlignedAllocate(heap, size, alignment);
+	}
+
+	if (!size)
+	{
+		FlVirtualHeapFree(heap, allocation);
+		return NULL;
+	}
+
+	if (!FL_VIRTUAL_HEAP_IS_POSITIVE_POWER_OF_2(alignment) || alignment > heap->allocationGranularity)
+	{
+		return NULL;
+	}
+	if (alignment <= (size_t)FL_VIRTUAL_HEAP_ALIGNMENT)
+	{
+		return FlVirtualHeapReAllocate(heap, allocation, size);
+	}
+
+	assert(((uintptr_t)allocation & 0xF) == 0);
+	assert((uintptr_t)allocation >= (uintptr_t)FlVirtualHeapFirstBlock(heap) + 8);
+	assert((uintptr_t)allocation < (uintptr_t)FlVirtualHeapEpilogueBlock(heap));
+
+	void* blockAddress = FlVirtualHeapPayloadBlock(allocation);
+	size_t headerWord = *FlVirtualHeapHeaderAt(blockAddress);
+
+	assert(FlVirtualHeapIsAllocated(headerWord));
+
+	if (size > FL_VIRTUAL_HEAP_MAX_REQUEST_SIZE - FL_VIRTUAL_HEAP_MAX_LEADING_SIZE(alignment))
+	{
+		return NULL;
+	}
+
+	// Resizing in place does not move the block, so a block that is already
+	// aligned stays aligned. A misaligned block always has to move.
+	if (!((uintptr_t)allocation & (uintptr_t)(alignment - 1)) &&
+		FlVirtualHeapInternalResizeInPlace(heap, blockAddress, FlVirtualHeapBlockSize(headerWord),
+			headerWord & FL_VIRTUAL_HEAP_PREV_ALLOCATED_FLAG, FlVirtualHeapInternalBlockSizeForPayload(size)))
+	{
+		return allocation;
+	}
+
+	// Allocate new, copy, free old. A failed in-place attempt left the block
+	// untouched, so headerWord still gives its payload size.
+	void* newAllocation = FlVirtualHeapInternalAllocateAligned(heap, size, alignment);
+	if (!newAllocation)
+	{
+		return NULL;
+	}
+	size_t currentPayloadSize = FlVirtualHeapBlockSize(headerWord) - FL_VIRTUAL_HEAP_HEADER_SIZE;
 	size_t copySize = currentPayloadSize < size ? currentPayloadSize : size;
 	memcpy(newAllocation, allocation, copySize);
 	FlVirtualHeapFree(heap, allocation);

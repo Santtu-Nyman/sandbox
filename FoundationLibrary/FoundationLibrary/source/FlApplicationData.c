@@ -62,10 +62,51 @@
 		conversion, because the conversion would replace the surrogate with U+FFFD and the result
 		would name a different directory.
 
+		Relative paths: the file and directory functions accept a relative path from the caller. A
+		path is relative when FlWin32GetVolumeDirectoryPath, given no base path, returns 0 for it,
+		which is when it has no volume root such as "C:\" or "\\server\share\", and it does not
+		begin with the extended-length prefix "\\?\" or its NT form "\??\". Windows never resolves a
+		path with the prefix against the current directory, so one without a volume root that
+		FlWin32GetVolumeDirectoryPath recognizes, such as "\\?\pipe\name", is normalized without a
+		base path and rejected with HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME). Only for a relative
+		path is one more temporary path buffer allocated, after the others of the function, and the
+		current directory of the process read into it with GetCurrentDirectoryW. The current
+		directory is then the base path with which FlWin32GetFullyQualifiedPath normalizes the path,
+		and every other path is normalized without a base path, so the paths that the system reports
+		must still be fully qualified. The current directory is used as GetCurrentDirectoryW reports
+		it, also the root directory of a UNC share, which it can report as "\\server\share" without a
+		path separator at its end. The current directory belongs to the whole process, and it is
+		read once in each call, so a relative path is resolved against the current directory at the
+		time of the call.
+		FlWin32GetVolumeDirectoryPath also returns 0 for an absolute path whose ".." components lead
+		above its volume root. Such a path gets the current directory too, which
+		FlWin32GetFullyQualifiedPath ignores for a path with a volume root, so it is rejected with
+		HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) as it is without a base path.
+
+		Every relative path is resolved by appending it to the current directory, which differs from
+		how Windows resolves some of them. This may later be changed to be closer to Windows. The
+		differences are:
+			- A rooted path that begins with a path separator, such as "\dir\file", is resolved to
+			  "<current directory>\dir\file", because FlWin32GetFullyQualifiedPath skips empty
+			  components. Windows resolves it against the root directory of the volume of the
+			  current directory. A path of only path separators, such as "\", is the current
+			  directory itself.
+			- A drive relative path, which is a drive letter and a colon without a path separator
+			  after them, such as "C:file", is resolved to "<current directory>\C:file". Windows
+			  resolves it against the current directory of drive C. To the file system the result
+			  names the alternate data stream "file" of the file "C" in the current directory.
+			  FlCreateDirectoryUtf16 never creates a directory of that name, because a colon can not
+			  be part of the name of a directory.
+			- A path that begins with two path separators but has no share name and no
+			  extended-length prefix, such as "\\server" or "\\", is resolved to
+			  "<current directory>\server" or to the current directory itself. Windows treats it as
+			  a UNC path. A share root without a path separator at its end, such as
+			  "\\server\share", is a volume root, as it is in Windows.
+
 		FlLoadFileUtf16 normalizes the path of the file with FlWin32GetFullyQualifiedPath in a
 		temporary buffer, which also null-terminates it for CreateFileW and adds the "\\?\" prefix
-		that a long path needs. It accepts only fully qualified paths, so the file that is loaded
-		never depends on the current directory of the process. The file is opened without write
+		that a long path needs. A relative path is resolved against the current directory first, so
+		CreateFileW is always given a fully qualified path. The file is opened without write
 		sharing, so its size can not change while it is loaded, and anything that is not a file on
 		a disk is rejected before it is read, so the function never blocks on a pipe or a device.
 
@@ -138,7 +179,12 @@
 
 		FlListDirectoryUtf8 converts and validates its path in the same way as FlLoadFileUtf8, in
 		one more temporary buffer in front of those of FlListDirectoryUtf16, whose first two buffers
-		hold the UTF-8 form that the path is converted back to until the listing begins. It builds
+		hold the UTF-8 form that the path is converted back to until the listing begins. It
+		allocates its buffers before the path is converted, so it decides whether to read the
+		current directory from the UTF-8 form with FlWin32GetVolumeDirectoryPathUtf8, which finds no
+		volume root in every path that is relative in UTF-16 and in a few that are not, and the
+		buffer of the current directory follows all of the others. Whether the current directory is
+		used is decided from the UTF-16 form, in the same way as in the other functions. It builds
 		the same list, and its FlDirectoryEntryListUtf8 is written in the same way, except that the
 		UTF-16 path of every entry is built in a temporary buffer and converted with
 		FlConvertUtf16ToUtf8 into the buffer of the caller. That conversion replaces an unpaired
@@ -1120,9 +1166,14 @@ _Success_(return != 0) static int FlVersionResourceGetString(_In_ size_t version
 // path that they convert.
 #define FL_APPLICATION_DATA_UTF8_CONVERSION_BUFFER_COUNT 1
 
+// Number of additional temporary path buffers that a relative path of the caller needs, which hold
+// the current directory that the path is resolved against. They follow the other temporary path
+// buffers of a function, so the offsets of those buffers do not depend on the path.
+#define FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT 1
+
 // Largest number of temporary path buffers that any public function needs, which is the number
-// that saving a file needs.
-#define FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT 4
+// that saving a file, creating a directory or deleting a directory needs for a relative path.
+#define FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT 5
 
 // Largest length of one directory name, which is one component of a path, in WCHARs.
 #define FL_APPLICATION_DATA_MAX_DIRECTORY_NAME_LENGTH 255
@@ -1130,6 +1181,12 @@ _Success_(return != 0) static int FlVersionResourceGetString(_In_ size_t version
 // The path separator that this library writes, and the other one that Windows accepts.
 #define FL_APPLICATION_DATA_PATH_SEPARATOR L'\\'
 #define FL_APPLICATION_DATA_ALTERNATIVE_PATH_SEPARATOR L'/'
+
+// The extended-length prefix of a path, and the character that distinguishes its NT form "\??\"
+// from its Win32 form "\\?\". The two forms differ only by their second character.
+static const WCHAR FL_APPLICATION_DATA_EXTENDED_PREFIX[] = L"\\\\?\\";
+#define FL_APPLICATION_DATA_NT_PREFIX_CHARACTER L'?'
+#define FL_APPLICATION_DATA_NT_PREFIX_CHARACTER_OFFSET 1
 
 // The first character that is not a control character. Windows does not allow control characters
 // in file names.
@@ -1355,21 +1412,33 @@ _Success_(return != 0) static int FlApplicationDataAppendDirectoryName(_Inout_up
 }
 
 /*
-	Normalizes a fully qualified path with FlWin32GetFullyQualifiedPath and writes it to the buffer
-	of the caller, as the public functions of this file document. The path must be in a temporary
-	path buffer, because FlWin32GetFullyQualifiedPath reads the character after the end of a UNC
-	path that ends with its share name, and a temporary path buffer always has room after the path.
+	Normalizes a path with FlWin32GetFullyQualifiedPath and writes it to the buffer of the caller,
+	as the public functions of this file document. A path that has no volume root is resolved
+	against basePath, the current directory that FlApplicationDataGetCurrentDirectory reads. The
+	base path is empty for a path that has a volume root and for every path that the system
+	reports, so such a path that can not be normalized on its own gives
+	HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME). Only the pathLength characters of the path and the
+	basePathLength characters of the base path are read. A base path that is NULL is empty.
 */
-static HRESULT FlApplicationDataNormalizePath(_In_ size_t pathLength, _In_reads_(pathLength) const WCHAR* path, _In_ size_t pathBufferSize, _Out_writes_to_opt_(pathBufferSize, *normalizedPathLength) WCHAR* pathBuffer, _Out_ size_t* normalizedPathLength)
+static HRESULT FlApplicationDataNormalizePath(_In_ size_t pathLength, _In_reads_(pathLength) const WCHAR* path, _In_ size_t basePathLength, _In_reads_opt_(basePathLength) const WCHAR* basePath, _In_ size_t pathBufferSize, _Out_writes_to_opt_(pathBufferSize, *normalizedPathLength) WCHAR* pathBuffer, _Out_ size_t* normalizedPathLength)
 {
 	assert(path != NULL && normalizedPathLength != NULL);
 	assert(pathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
+	assert(basePath != NULL || basePathLength == 0);
+	assert(basePathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
 	*normalizedPathLength = 0;
 
+	// FlWin32GetFullyQualifiedPath reads a base path of any length that is not 0, so a missing base
+	// path is given to it as an empty one.
+	if (basePath == NULL)
+	{
+		basePathLength = 0;
+	}
+
 	// The length is queried first, so that nothing is written to the buffer of the caller unless
-	// the whole path is valid and fits in it. The base path is empty, so a path that is not fully
-	// qualified gives zero.
-	size_t requiredLength = FlWin32GetFullyQualifiedPath(pathLength, path, 0, path, 0, NULL);
+	// the whole path is valid and fits in it. A path that has no volume root gives zero when the
+	// base path is empty.
+	size_t requiredLength = FlWin32GetFullyQualifiedPath(pathLength, path, basePathLength, basePath, 0, NULL);
 	if (requiredLength == 0)
 	{
 		return HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME);
@@ -1385,9 +1454,142 @@ static HRESULT FlApplicationDataNormalizePath(_In_ size_t pathLength, _In_reads_
 		return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
 	}
 
-	size_t writtenLength = FlWin32GetFullyQualifiedPath(pathLength, path, 0, path, pathBufferSize, pathBuffer);
+	size_t writtenLength = FlWin32GetFullyQualifiedPath(pathLength, path, basePathLength, basePath, pathBufferSize, pathBuffer);
 	assert(writtenLength == requiredLength);
 	(void)writtenLength;
+	return S_OK;
+}
+
+/*
+	Returns a non-zero value when a path begins with the extended-length prefix "\\?\" or with its NT
+	form "\??\", as FlWin32GetVolumeDirectoryPath recognizes them. Only the pathLength characters of
+	the path are read.
+*/
+static int FlApplicationDataHasExtendedPrefix(_In_ size_t pathLength, _In_reads_(pathLength) const WCHAR* path)
+{
+	assert(path != NULL);
+
+	size_t prefixLength = FL_APPLICATION_DATA_CONSTANT_STRING_LENGTH(FL_APPLICATION_DATA_EXTENDED_PREFIX);
+	if (pathLength < prefixLength)
+	{
+		return 0;
+	}
+	for (size_t i = 0; i < prefixLength; i++)
+	{
+		int isNtPrefixCharacter = i == FL_APPLICATION_DATA_NT_PREFIX_CHARACTER_OFFSET && path[i] == FL_APPLICATION_DATA_NT_PREFIX_CHARACTER;
+		if (path[i] != FL_APPLICATION_DATA_EXTENDED_PREFIX[i] && !isNtPrefixCharacter)
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/*
+	Returns a non-zero value when a path of the caller is relative, which is when
+	FlWin32GetVolumeDirectoryPath finds no volume root in it and it does not begin with the
+	extended-length prefix "\\?\" or its NT form "\??\". The implementation notes at the beginning
+	of this file describe how a relative path is resolved and how that differs from Windows.
+	A path with the extended-length prefix is never relative, because Windows never resolves it
+	against the current directory, also when it has no volume root that
+	FlWin32GetVolumeDirectoryPath recognizes, such as "\\?\pipe\name". Such a path is normalized
+	without a base path, which rejects it.
+	An absolute path whose ".." components lead above its volume root counts as relative, because
+	FlWin32GetVolumeDirectoryPath returns 0 for it too. FlWin32GetFullyQualifiedPath ignores the base
+	path of such a path and rejects it, so it fails as it does without a base path.
+*/
+static int FlApplicationDataIsRelativePath(_In_ size_t pathLength, _In_reads_(pathLength) const WCHAR* path)
+{
+	assert(path != NULL && pathLength != 0);
+	return !FlApplicationDataHasExtendedPrefix(pathLength, path) && FlWin32GetVolumeDirectoryPath(pathLength, path, 0, NULL, 0, NULL) == 0;
+}
+
+/*
+	Returns a non-zero value when a UTF-8 path of the caller may be relative, which is when
+	FlWin32GetVolumeDirectoryPathUtf8 finds no volume root in it. A function that needs to know
+	whether a path is relative before it has converted the path to UTF-16 uses this to decide whether
+	the current directory is read, and it then decides with FlApplicationDataIsRelativePath on the
+	UTF-16 form of the path whether the current directory is used.
+	Every character that a volume root is made of is an ASCII character, which UTF-8 encodes as
+	itself, so every path that is relative in UTF-16 may be relative in UTF-8 too. The function also
+	returns a non-zero value for some paths that are not relative in UTF-16: a path with the
+	extended-length prefix but without a volume root, and a drive root whose drive letter is not an
+	ASCII character, which then takes more than one byte. The current directory is then read for
+	nothing.
+*/
+static int FlApplicationDataMayBeRelativePathUtf8(_In_ size_t pathLength, _In_reads_(pathLength) const char* path)
+{
+	assert(path != NULL && pathLength != 0);
+	return FlWin32GetVolumeDirectoryPathUtf8(pathLength, path, 0, NULL, 0, NULL) == 0;
+}
+
+/*
+	Writes the current directory of the calling process, as GetCurrentDirectoryW reports it, to a
+	temporary path buffer and its length to currentDirectoryLength. The directory is used as it is:
+	GetCurrentDirectoryW can report the root directory of a UNC share as "\\server\share", without a
+	path separator at its end, and FlWin32GetFullyQualifiedPath accepts that as a volume root. The
+	directory is not longer than FL_APPLICATION_DATA_MAX_PATH_LENGTH characters.
+*/
+static HRESULT FlApplicationDataGetCurrentDirectory(_Out_writes_to_(FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, *currentDirectoryLength) WCHAR* currentDirectory, _Out_ size_t* currentDirectoryLength)
+{
+	assert(currentDirectory != NULL && currentDirectoryLength != NULL);
+	*currentDirectoryLength = 0;
+
+	// A directory that does not fit is reported with the size of the buffer that it needs, which
+	// counts its terminating null character, so a result as large as the buffer did not fit.
+	DWORD length = GetCurrentDirectoryW((DWORD)FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, currentDirectory);
+	if (length == 0)
+	{
+		return FlApplicationDataLastErrorToHresult();
+	}
+	if ((size_t)length >= FL_APPLICATION_DATA_PATH_BUFFER_LENGTH)
+	{
+		return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+	}
+
+	*currentDirectoryLength = (size_t)length;
+	return S_OK;
+}
+
+/*
+	Allocates bufferCount temporary path buffers as one block of memory, followed by
+	FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT more when isRelativePath is non-zero, and
+	writes the block to pathBuffers. For a relative path, the current directory is written to the
+	last buffer with FlApplicationDataGetCurrentDirectory, and that buffer and the length of the
+	directory are written to basePath and basePathLength. For any other path, basePath receives NULL
+	and basePathLength 0, so that the path is normalized without a base path. pathBuffers receives
+	the block, which is never NULL, if the function succeeds, and NULL if it fails, in which case
+	nothing is left allocated.
+*/
+static HRESULT FlApplicationDataAllocatePathBuffersForPath(_In_ size_t bufferCount, _In_ int isRelativePath, _Outptr_ WCHAR** pathBuffers, _Out_ size_t* basePathLength, _Outptr_result_maybenull_ const WCHAR** basePath)
+{
+	assert(pathBuffers != NULL && basePathLength != NULL && basePath != NULL);
+	assert(bufferCount != 0 && bufferCount + FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT);
+	*pathBuffers = NULL;
+	*basePathLength = 0;
+	*basePath = NULL;
+
+	WCHAR* buffers = FlApplicationDataAllocatePathBuffers(bufferCount + (isRelativePath ? FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT : 0));
+	if (buffers == NULL)
+	{
+		return E_OUTOFMEMORY;
+	}
+
+	if (isRelativePath)
+	{
+		WCHAR* currentDirectory = buffers + (bufferCount * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH);
+		size_t currentDirectoryLength = 0;
+		HRESULT result = FlApplicationDataGetCurrentDirectory(currentDirectory, &currentDirectoryLength);
+		if (FAILED(result))
+		{
+			FlApplicationDataFreePathBuffers(buffers);
+			return result;
+		}
+		*basePathLength = currentDirectoryLength;
+		*basePath = currentDirectory;
+	}
+
+	*pathBuffers = buffers;
 	return S_OK;
 }
 
@@ -1443,7 +1645,7 @@ _Success_(return != 0) static int FlApplicationDataGetLocalApplicationDataDirect
 
 	// FlWin32GetFullyQualifiedPath returns zero for a path that is not fully qualified when it has
 	// no base path, and for a path that leaves its volume with "..".
-	if (FlWin32GetFullyQualifiedPath((size_t)length, path, 0, path, 0, NULL) == 0)
+	if (FlWin32GetFullyQualifiedPath((size_t)length, path, 0, NULL, 0, NULL) == 0)
 	{
 		return 0;
 	}
@@ -1588,7 +1790,9 @@ static HRESULT FlApplicationDataBuildApplicationDataDirectoryPath(_Pre_writable_
 		}
 	}
 
-	return FlApplicationDataNormalizePath(builtPathLength, path, pathBufferSize, pathBuffer, pathLength);
+	// The path is built on a directory that the system reports, which must be fully qualified, so it
+	// has no base path.
+	return FlApplicationDataNormalizePath(builtPathLength, path, 0, NULL, pathBufferSize, pathBuffer, pathLength);
 }
 
 /*
@@ -1616,7 +1820,7 @@ static HRESULT FlApplicationDataBuildProgramDirectoryPath(_Pre_writable_size_(FL
 	{
 		return HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME);
 	}
-	return FlApplicationDataNormalizePath(directoryLength, executableFilePath, pathBufferSize, pathBuffer, pathLength);
+	return FlApplicationDataNormalizePath(directoryLength, executableFilePath, 0, NULL, pathBufferSize, pathBuffer, pathLength);
 }
 
 /*
@@ -1763,9 +1967,9 @@ HRESULT FlGetApplicationDataDirectoryPathUtf8(_In_ size_t pathBufferSize, _Out_w
 // File loading
 // ------------------------------------------------------------------------------------------------
 
-// Number of temporary path buffers that loading a file needs: one for the path of the caller and
-// one for its normalized and null-terminated form.
-#define FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT 2
+// Number of temporary path buffers that loading a file needs: one for the normalized and
+// null-terminated form of the path of the caller.
+#define FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT 1
 
 /*
 	Largest number of bytes that one ReadFile call is asked to read, which is 16 MB. A larger file
@@ -1811,34 +2015,29 @@ HRESULT FlGetApplicationDataDirectoryPathUtf8(_In_ size_t pathBufferSize, _Out_w
 // Sector size in bytes that is used when the system reports no larger valid one.
 #define FL_APPLICATION_DATA_DEFAULT_SECTOR_SIZE 0x200
 
-FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataLoadFileBufferCountCheck);
+FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT + FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataLoadFileBufferCountCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_MAX_READ_SIZE <= MAXDWORD, FlApplicationDataMaxReadSizeCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_IS_POWER_OF_2(FL_APPLICATION_DATA_DEFAULT_SECTOR_SIZE), FlApplicationDataDefaultSectorSizeCheck);
 
 /*
-	Opens a file on a disk for reading and writes its handle to fileHandle. filePath is the fully
-	qualified path of the file, which holds no null character and is not longer than
-	FL_APPLICATION_DATA_MAX_PATH_LENGTH. pathBuffers is FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT
-	temporary path buffers, in which the path is normalized and null-terminated for the system.
-	Writes INVALID_HANDLE_VALUE to fileHandle if the function fails.
+	Opens a file on a disk for reading and writes its handle to fileHandle. filePath is the path of
+	the file, which holds no null character and is not longer than
+	FL_APPLICATION_DATA_MAX_PATH_LENGTH, and basePath is the current directory that a relative path
+	is resolved against, or empty. pathBuffers is FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT
+	temporary path buffer, in which the path is normalized and null-terminated for the system, and
+	does not hold the base path. Writes INVALID_HANDLE_VALUE to fileHandle if the function fails.
 */
-static HRESULT FlApplicationDataOpenFileForLoading(_In_ size_t filePathLength, _In_reads_(filePathLength) const WCHAR* filePath, _Pre_writable_size_(FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers, _Out_ HANDLE* fileHandle)
+static HRESULT FlApplicationDataOpenFileForLoading(_In_ size_t filePathLength, _In_reads_(filePathLength) const WCHAR* filePath, _In_ size_t basePathLength, _In_reads_opt_(basePathLength) const WCHAR* basePath, _Pre_writable_size_(FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers, _Out_ HANDLE* fileHandle)
 {
 	assert(filePath != NULL && pathBuffers != NULL && fileHandle != NULL);
 	assert(filePathLength != 0 && filePathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
 	*fileHandle = INVALID_HANDLE_VALUE;
 
-	// The path is copied to a temporary path buffer before it is normalized, because
-	// FlApplicationDataNormalizePath needs the room that such a buffer has after the path.
-	WCHAR* path = pathBuffers;
-	WCHAR* normalizedPath = pathBuffers + FL_APPLICATION_DATA_PATH_BUFFER_LENGTH;
-	memcpy(path, filePath, filePathLength * sizeof(WCHAR));
-	path[filePathLength] = L'\0';
-
 	// The normalized path is never longer than FL_APPLICATION_DATA_MAX_PATH_LENGTH, so it always
 	// fits in the buffer with its terminating null character.
+	WCHAR* normalizedPath = pathBuffers;
 	size_t normalizedPathLength = 0;
-	HRESULT result = FlApplicationDataNormalizePath(filePathLength, path, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, normalizedPath, &normalizedPathLength);
+	HRESULT result = FlApplicationDataNormalizePath(filePathLength, filePath, basePathLength, basePath, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, normalizedPath, &normalizedPathLength);
 	assert(result != HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
 	if (FAILED(result))
 	{
@@ -2003,14 +2202,19 @@ HRESULT FlLoadFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 		return E_INVALIDARG;
 	}
 
-	WCHAR* pathBuffers = FlApplicationDataAllocatePathBuffers(FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT);
-	if (pathBuffers == NULL)
+	// A relative path is resolved against the current directory, which is read into one more
+	// temporary path buffer.
+	WCHAR* pathBuffers = NULL;
+	size_t basePathLength = 0;
+	const WCHAR* basePath = NULL;
+	HRESULT result = FlApplicationDataAllocatePathBuffersForPath(FL_APPLICATION_DATA_LOAD_FILE_BUFFER_COUNT, FlApplicationDataIsRelativePath(filePathLength, filePath), &pathBuffers, &basePathLength, &basePath);
+	if (FAILED(result))
 	{
-		return E_OUTOFMEMORY;
+		return result;
 	}
 
 	HANDLE fileHandle = INVALID_HANDLE_VALUE;
-	HRESULT result = FlApplicationDataOpenFileForLoading(filePathLength, filePath, pathBuffers, &fileHandle);
+	result = FlApplicationDataOpenFileForLoading(filePathLength, filePath, basePathLength, basePath, pathBuffers, &fileHandle);
 	FlApplicationDataFreePathBuffers(pathBuffers);
 	if (FAILED(result))
 	{
@@ -2128,10 +2332,10 @@ HRESULT FlLoadFileUtf8(_In_ size_t filePathLength, _In_reads_(filePathLength) co
 #define FL_APPLICATION_DATA_RENAME_INFORMATION_BUFFER_SIZE (FL_APPLICATION_DATA_RENAME_INFORMATION_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH * sizeof(WCHAR))
 #define FL_APPLICATION_DATA_MAX_RENAME_INFORMATION_SIZE (offsetof(FILE_RENAME_INFO, FileName) + (FL_APPLICATION_DATA_PATH_BUFFER_LENGTH * sizeof(WCHAR)))
 
-// Number of temporary path buffers that saving a file needs, in the order in which they are used:
-// one for the path of the caller, which later holds the path of the temporary file before it is
-// normalized, those of the rename information, which holds the normalized path of the file, and
-// one for the normalized path of the temporary file.
+// Number of temporary path buffers that saving a file needs, in the order in which they are laid
+// out: one for the path of the temporary file before it is normalized, those of the rename
+// information, which holds the normalized path of the file, and one for the normalized path of the
+// temporary file.
 #define FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT (1 + FL_APPLICATION_DATA_RENAME_INFORMATION_BUFFER_COUNT + 1)
 
 // Offsets in WCHARs of the rename information and of the normalized path of the temporary file in
@@ -2152,7 +2356,7 @@ HRESULT FlLoadFileUtf8(_In_ size_t filePathLength, _In_reads_(filePathLength) co
 // path of the temporary file is normalized.
 #define FL_APPLICATION_DATA_TEMPORARY_FILE_NAME_PLACEHOLDER L'T'
 
-FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataSaveFileBufferCountCheck);
+FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT + FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataSaveFileBufferCountCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_MAX_RENAME_INFORMATION_SIZE <= FL_APPLICATION_DATA_RENAME_INFORMATION_BUFFER_SIZE, FlApplicationDataRenameInformationBufferSizeCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_MAX_RENAME_INFORMATION_SIZE <= MAXDWORD, FlApplicationDataRenameInformationSizeCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_MAX_WRITE_SIZE <= MAXDWORD, FlApplicationDataMaxWriteSizeCheck);
@@ -2354,10 +2558,12 @@ static HRESULT FlApplicationDataRenameOpenFile(_In_ HANDLE fileHandle, _Inout_ F
 
 /*
 	Saves data to a file as FlSaveFileUtf16 documents. filePath is the path of the file, which
-	holds no null character and is not longer than FL_APPLICATION_DATA_MAX_PATH_LENGTH. pathBuffers
-	is FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT temporary path buffers, which are page aligned.
+	holds no null character and is not longer than FL_APPLICATION_DATA_MAX_PATH_LENGTH, and
+	basePath is the current directory that a relative path is resolved against, or empty.
+	pathBuffers is FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT temporary path buffers, which are page
+	aligned and do not hold the base path.
 */
-static HRESULT FlApplicationDataSaveFileWithPathBuffers(_In_ size_t filePathLength, _In_reads_(filePathLength) const WCHAR* filePath, _In_ size_t fileDataSize, _In_reads_bytes_opt_(fileDataSize) const void* fileData, _Pre_writable_size_(FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
+static HRESULT FlApplicationDataSaveFileWithPathBuffers(_In_ size_t filePathLength, _In_reads_(filePathLength) const WCHAR* filePath, _In_ size_t basePathLength, _In_reads_opt_(basePathLength) const WCHAR* basePath, _In_ size_t fileDataSize, _In_reads_bytes_opt_(fileDataSize) const void* fileData, _Pre_writable_size_(FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
 {
 	assert(filePath != NULL && pathBuffers != NULL);
 	assert(filePathLength != 0 && filePathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
@@ -2371,15 +2577,10 @@ static HRESULT FlApplicationDataSaveFileWithPathBuffers(_In_ size_t filePathLeng
 	WCHAR* normalizedPath = (WCHAR*)(void*)((uint8_t*)renameInformation + offsetof(FILE_RENAME_INFO, FileName));
 	WCHAR* temporaryPath = pathBuffers + FL_APPLICATION_DATA_SAVE_FILE_TEMPORARY_PATH_OFFSET;
 
-	// The path is copied to a temporary path buffer before it is normalized, because
-	// FlApplicationDataNormalizePath needs the room that such a buffer has after the path.
-	memcpy(path, filePath, filePathLength * sizeof(WCHAR));
-	path[filePathLength] = L'\0';
-
 	// The normalized path is never longer than FL_APPLICATION_DATA_MAX_PATH_LENGTH, so it always
 	// fits in the buffer with its terminating null character.
 	size_t normalizedPathLength = 0;
-	HRESULT result = FlApplicationDataNormalizePath(filePathLength, path, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, normalizedPath, &normalizedPathLength);
+	HRESULT result = FlApplicationDataNormalizePath(filePathLength, filePath, basePathLength, basePath, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, normalizedPath, &normalizedPathLength);
 	assert(result != HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
 	if (FAILED(result))
 	{
@@ -2411,8 +2612,10 @@ static HRESULT FlApplicationDataSaveFileWithPathBuffers(_In_ size_t filePathLeng
 
 	// The path of the temporary file is normalized too, because its length differs from that of
 	// the path of the file, so it can need the "\\?\" prefix when the path of the file does not.
+	// It is built on the normalized path of the file, which is fully qualified, so it has no base
+	// path.
 	size_t temporaryPathLength = 0;
-	result = FlApplicationDataNormalizePath(unnormalizedTemporaryPathLength, path, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, temporaryPath, &temporaryPathLength);
+	result = FlApplicationDataNormalizePath(unnormalizedTemporaryPathLength, path, 0, NULL, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, temporaryPath, &temporaryPathLength);
 	assert(result != HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
 	if (FAILED(result))
 	{
@@ -2479,13 +2682,18 @@ HRESULT FlSaveFileUtf16(_In_ size_t filePathLength, _In_reads_(filePathLength) c
 		return E_INVALIDARG;
 	}
 
-	WCHAR* pathBuffers = FlApplicationDataAllocatePathBuffers(FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT);
-	if (pathBuffers == NULL)
+	// A relative path is resolved against the current directory, which is read into one more
+	// temporary path buffer.
+	WCHAR* pathBuffers = NULL;
+	size_t basePathLength = 0;
+	const WCHAR* basePath = NULL;
+	HRESULT result = FlApplicationDataAllocatePathBuffersForPath(FL_APPLICATION_DATA_SAVE_FILE_BUFFER_COUNT, FlApplicationDataIsRelativePath(filePathLength, filePath), &pathBuffers, &basePathLength, &basePath);
+	if (FAILED(result))
 	{
-		return E_OUTOFMEMORY;
+		return result;
 	}
 
-	HRESULT result = FlApplicationDataSaveFileWithPathBuffers(filePathLength, filePath, fileDataSize, fileData, pathBuffers);
+	result = FlApplicationDataSaveFileWithPathBuffers(filePathLength, filePath, basePathLength, basePath, fileDataSize, fileData, pathBuffers);
 	FlApplicationDataFreePathBuffers(pathBuffers);
 	return result;
 }
@@ -2526,9 +2734,9 @@ HRESULT FlSaveFileUtf8(_In_ size_t filePathLength, _In_reads_(filePathLength) co
 // ------------------------------------------------------------------------------------------------
 
 // Number of temporary path buffers that creating a directory needs, in the order in which they are
-// used: one for the path of the caller, which later holds the root directory of its volume, those
-// of the rename information, which holds the normalized path of the directory, and one for the
-// path in which the first missing directory has its random name.
+// laid out: one for the root directory of the volume of the path, those of the rename information,
+// which holds the normalized path of the directory, and one for the path in which the first
+// missing directory has its random name.
 #define FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT (1 + FL_APPLICATION_DATA_RENAME_INFORMATION_BUFFER_COUNT + 1)
 
 // Offsets in WCHARs of the rename information and of the path with the random name in the
@@ -2541,9 +2749,9 @@ HRESULT FlSaveFileUtf8(_In_ size_t filePathLength, _In_reads_(filePathLength) co
 // that then exist, so a few attempts are enough unless other processes keep competing for the path.
 #define FL_APPLICATION_DATA_MAX_CREATE_DIRECTORY_ATTEMPT_COUNT 4
 
-// The extended-length prefix of a path, the extended-length prefix of a UNC path, and the prefix of
-// a UNC path that the latter replaces.
-static const WCHAR FL_APPLICATION_DATA_EXTENDED_PREFIX[] = L"\\\\?\\";
+// The extended-length prefix of a UNC path, and the prefix of a UNC path that it replaces. The
+// extended-length prefix of any other path, FL_APPLICATION_DATA_EXTENDED_PREFIX, is defined with
+// the constants of the paths.
 static const WCHAR FL_APPLICATION_DATA_EXTENDED_UNC_PREFIX[] = L"\\\\?\\UNC\\";
 static const WCHAR FL_APPLICATION_DATA_UNC_PREFIX[] = L"\\\\";
 
@@ -2551,12 +2759,10 @@ static const WCHAR FL_APPLICATION_DATA_UNC_PREFIX[] = L"\\\\";
 static const WCHAR FL_APPLICATION_DATA_UNC_NAME[] = L"UNC";
 #define FL_APPLICATION_DATA_UNC_NAME_OFFSET FL_APPLICATION_DATA_CONSTANT_STRING_LENGTH(FL_APPLICATION_DATA_EXTENDED_PREFIX)
 
-// The prefix of a path in the Win32 device namespace, and the character that distinguishes the NT
-// form "\??\" of the extended-length prefix from the Win32 form "\\?\".
+// The prefix of a path in the Win32 device namespace.
 static const WCHAR FL_APPLICATION_DATA_DEVICE_PREFIX[] = L"\\\\.\\";
-#define FL_APPLICATION_DATA_NT_PREFIX_CHARACTER L'?'
 
-FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataCreateDirectoryBufferCountCheck);
+FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT + FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataCreateDirectoryBufferCountCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_MAX_CREATE_DIRECTORY_ATTEMPT_COUNT != 0, FlApplicationDataCreateDirectoryAttemptCountCheck);
 
 // Returns a non-zero value when the length WCHARs at path begin with the length WCHARs of prefix.
@@ -2645,7 +2851,7 @@ static HRESULT FlApplicationDataAddExtendedPrefix(_Inout_updates_(FL_APPLICATION
 	"\\?\UNC\server\share\", to rootLength. The root directory ends with a path separator, and the
 	path begins with it. rootBuffer is a temporary path buffer, which the function overwrites.
 */
-static HRESULT FlApplicationDataGetVolumeRootLength(_In_ size_t pathLength, _In_reads_(pathLength + 1) const WCHAR* path, _Out_writes_(FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* rootBuffer, _Out_ size_t* rootLength)
+static HRESULT FlApplicationDataGetVolumeRootLength(_In_ size_t pathLength, _In_reads_(pathLength) const WCHAR* path, _Out_writes_(FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* rootBuffer, _Out_ size_t* rootLength)
 {
 	assert(path != NULL && rootBuffer != NULL && rootLength != NULL);
 	assert(pathLength != 0 && pathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
@@ -2653,7 +2859,7 @@ static HRESULT FlApplicationDataGetVolumeRootLength(_In_ size_t pathLength, _In_
 
 	// FlWin32GetVolumeDirectoryPath removes the prefix from a short root directory, so the prefix is
 	// added in the same way as to the path before the two are compared.
-	size_t length = FlWin32GetVolumeDirectoryPath(pathLength, path, pathLength, path, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, rootBuffer);
+	size_t length = FlWin32GetVolumeDirectoryPath(pathLength, path, 0, NULL, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, rootBuffer);
 	if (length == 0 || length > pathLength)
 	{
 		return HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME);
@@ -2982,10 +3188,11 @@ static HRESULT FlApplicationDataCreateDirectoryAttempt(_Inout_updates_z_(pathLen
 /*
 	Creates a directory and its missing parent directories as FlCreateDirectoryUtf16 documents.
 	directoryPath is the path of the directory, which holds no null character and is not longer than
-	FL_APPLICATION_DATA_MAX_PATH_LENGTH. pathBuffers is FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT
-	temporary path buffers, which are page aligned.
+	FL_APPLICATION_DATA_MAX_PATH_LENGTH, and basePath is the current directory that a relative path
+	is resolved against, or empty. pathBuffers is FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT
+	temporary path buffers, which are page aligned and do not hold the base path.
 */
-static HRESULT FlApplicationDataCreateDirectoryWithPathBuffers(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _Pre_writable_size_(FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
+static HRESULT FlApplicationDataCreateDirectoryWithPathBuffers(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _In_ size_t basePathLength, _In_reads_opt_(basePathLength) const WCHAR* basePath, _Pre_writable_size_(FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
 {
 	assert(directoryPath != NULL && pathBuffers != NULL);
 	assert(directoryPathLength != 0 && directoryPathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
@@ -2993,18 +3200,13 @@ static HRESULT FlApplicationDataCreateDirectoryWithPathBuffers(_In_ size_t direc
 	// The rename information begins at the beginning of a temporary path buffer, which is aligned
 	// for any type. The normalized path of the directory is written directly to its FileName, which
 	// is the first WCHAR of a path that continues after the end of the declared structure.
-	WCHAR* callerPath = pathBuffers;
+	WCHAR* volumeRootBuffer = pathBuffers;
 	FILE_RENAME_INFO* renameInformation = (FILE_RENAME_INFO*)(void*)(pathBuffers + FL_APPLICATION_DATA_CREATE_DIRECTORY_RENAME_INFORMATION_OFFSET);
 	WCHAR* path = (WCHAR*)(void*)((uint8_t*)renameInformation + offsetof(FILE_RENAME_INFO, FileName));
 	WCHAR* workingPath = pathBuffers + FL_APPLICATION_DATA_CREATE_DIRECTORY_WORKING_PATH_OFFSET;
 
-	// The path is copied to a temporary path buffer before it is normalized, because
-	// FlApplicationDataNormalizePath needs the room that such a buffer has after the path.
-	memcpy(callerPath, directoryPath, directoryPathLength * sizeof(WCHAR));
-	callerPath[directoryPathLength] = L'\0';
-
 	size_t pathLength = 0;
-	HRESULT result = FlApplicationDataNormalizePath(directoryPathLength, callerPath, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, path, &pathLength);
+	HRESULT result = FlApplicationDataNormalizePath(directoryPathLength, directoryPath, basePathLength, basePath, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, path, &pathLength);
 	assert(result != HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
 	if (FAILED(result))
 	{
@@ -3023,7 +3225,7 @@ static HRESULT FlApplicationDataCreateDirectoryWithPathBuffers(_In_ size_t direc
 	path[pathLength] = L'\0';
 
 	size_t rootLength = 0;
-	result = FlApplicationDataGetVolumeRootLength(pathLength, path, callerPath, &rootLength);
+	result = FlApplicationDataGetVolumeRootLength(pathLength, path, volumeRootBuffer, &rootLength);
 	if (FAILED(result))
 	{
 		return result;
@@ -3059,13 +3261,18 @@ HRESULT FlCreateDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 		return E_INVALIDARG;
 	}
 
-	WCHAR* pathBuffers = FlApplicationDataAllocatePathBuffers(FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT);
-	if (pathBuffers == NULL)
+	// A relative path is resolved against the current directory, which is read into one more
+	// temporary path buffer.
+	WCHAR* pathBuffers = NULL;
+	size_t basePathLength = 0;
+	const WCHAR* basePath = NULL;
+	HRESULT result = FlApplicationDataAllocatePathBuffersForPath(FL_APPLICATION_DATA_CREATE_DIRECTORY_BUFFER_COUNT, FlApplicationDataIsRelativePath(directoryPathLength, directoryPath), &pathBuffers, &basePathLength, &basePath);
+	if (FAILED(result))
 	{
-		return E_OUTOFMEMORY;
+		return result;
 	}
 
-	HRESULT result = FlApplicationDataCreateDirectoryWithPathBuffers(directoryPathLength, directoryPath, pathBuffers);
+	result = FlApplicationDataCreateDirectoryWithPathBuffers(directoryPathLength, directoryPath, basePathLength, basePath, pathBuffers);
 	FlApplicationDataFreePathBuffers(pathBuffers);
 	return result;
 }
@@ -3106,9 +3313,9 @@ HRESULT FlCreateDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(direct
 // ------------------------------------------------------------------------------------------------
 
 // Number of temporary path buffers that deleting a directory needs, in the order in which they are
-// used: one for the path of the caller, which later holds the root directory of its volume and
-// then the entries that listing a directory returns, those of the rename information, which hold
-// the normalized path of the directory, and one for the path of the entry that is opened.
+// laid out: one for the root directory of the volume of the path and then the entries that listing
+// a directory returns, those of the rename information, which hold the normalized path of the
+// directory, and one for the path of the entry that is opened.
 #define FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT (1 + FL_APPLICATION_DATA_RENAME_INFORMATION_BUFFER_COUNT + 1)
 
 // Offsets in WCHARs of the rename information and of the path of an entry in the temporary path
@@ -3172,7 +3379,7 @@ HRESULT FlCreateDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(direct
 static const WCHAR FL_APPLICATION_DATA_CURRENT_DIRECTORY_NAME[] = L".";
 static const WCHAR FL_APPLICATION_DATA_PARENT_DIRECTORY_NAME[] = L"..";
 
-FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataDeleteDirectoryBufferCountCheck);
+FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT + FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataDeleteDirectoryBufferCountCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_DIRECTORY_QUERY_BUFFER_SIZE <= MAXDWORD, FlApplicationDataDirectoryQueryBufferSizeCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_DIRECTORY_QUERY_BUFFER_SIZE >= offsetof(FILE_ID_BOTH_DIR_INFO, FileName) + (FL_APPLICATION_DATA_MAX_DIRECTORY_NAME_LENGTH * sizeof(WCHAR)), FlApplicationDataDirectoryQueryBufferFitsNameCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_IS_POWER_OF_2(FL_APPLICATION_DATA_DIRECTORY_RECORD_ALIGNMENT), FlApplicationDataDirectoryRecordAlignmentCheck);
@@ -3951,10 +4158,12 @@ static HRESULT FlApplicationDataDeleteListedDirectory(_Inout_ FILE_RENAME_INFO* 
 /*
 	Deletes a directory and everything that it contains as FlDeleteDirectoryUtf16 documents.
 	directoryPath is the path of the directory, which holds no null character and is not longer
-	than FL_APPLICATION_DATA_MAX_PATH_LENGTH. pathBuffers is
-	FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT temporary path buffers, which are page aligned.
+	than FL_APPLICATION_DATA_MAX_PATH_LENGTH, and basePath is the current directory that a relative
+	path is resolved against, or empty. pathBuffers is
+	FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT temporary path buffers, which are page aligned
+	and do not hold the base path.
 */
-static HRESULT FlApplicationDataDeleteDirectoryWithPathBuffers(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _Pre_writable_size_(FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
+static HRESULT FlApplicationDataDeleteDirectoryWithPathBuffers(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _In_ size_t basePathLength, _In_reads_opt_(basePathLength) const WCHAR* basePath, _Pre_writable_size_(FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
 {
 	assert(directoryPath != NULL && pathBuffers != NULL);
 	assert(directoryPathLength != 0 && directoryPathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
@@ -3962,21 +4171,16 @@ static HRESULT FlApplicationDataDeleteDirectoryWithPathBuffers(_In_ size_t direc
 	// The rename information begins at the beginning of a temporary path buffer, which is aligned
 	// for any type. The normalized path of the directory is written directly to its FileName, which
 	// is the first WCHAR of a path that continues after the end of the declared structure. The
-	// buffer of the path of the caller is page aligned, so it later receives the entries of the
-	// directories that are listed.
-	WCHAR* callerPath = pathBuffers;
+	// buffer of the root directory of the volume is page aligned, so it later receives the entries
+	// of the directories that are listed.
+	WCHAR* volumeRootBuffer = pathBuffers;
 	uint8_t* queryBuffer = (uint8_t*)(void*)pathBuffers;
 	FILE_RENAME_INFO* renameInformation = (FILE_RENAME_INFO*)(void*)(pathBuffers + FL_APPLICATION_DATA_DELETE_DIRECTORY_RENAME_INFORMATION_OFFSET);
 	WCHAR* path = (WCHAR*)(void*)((uint8_t*)renameInformation + offsetof(FILE_RENAME_INFO, FileName));
 	WCHAR* entryPath = pathBuffers + FL_APPLICATION_DATA_DELETE_DIRECTORY_ENTRY_PATH_OFFSET;
 
-	// The path is copied to a temporary path buffer before it is normalized, because
-	// FlApplicationDataNormalizePath needs the room that such a buffer has after the path.
-	memcpy(callerPath, directoryPath, directoryPathLength * sizeof(WCHAR));
-	callerPath[directoryPathLength] = L'\0';
-
 	size_t pathLength = 0;
-	HRESULT result = FlApplicationDataNormalizePath(directoryPathLength, callerPath, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, path, &pathLength);
+	HRESULT result = FlApplicationDataNormalizePath(directoryPathLength, directoryPath, basePathLength, basePath, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, path, &pathLength);
 	assert(result != HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
 	if (FAILED(result))
 	{
@@ -3996,7 +4200,7 @@ static HRESULT FlApplicationDataDeleteDirectoryWithPathBuffers(_In_ size_t direc
 	// The root directory of a volume has no name to rename and can not be deleted. Any other
 	// normalized path ends with the name of the directory.
 	size_t volumeRootLength = 0;
-	result = FlApplicationDataGetVolumeRootLength(pathLength, path, callerPath, &volumeRootLength);
+	result = FlApplicationDataGetVolumeRootLength(pathLength, path, volumeRootBuffer, &volumeRootLength);
 	if (FAILED(result))
 	{
 		return result;
@@ -4060,13 +4264,18 @@ HRESULT FlDeleteDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(direc
 		return E_INVALIDARG;
 	}
 
-	WCHAR* pathBuffers = FlApplicationDataAllocatePathBuffers(FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT);
-	if (pathBuffers == NULL)
+	// A relative path is resolved against the current directory, which is read into one more
+	// temporary path buffer.
+	WCHAR* pathBuffers = NULL;
+	size_t basePathLength = 0;
+	const WCHAR* basePath = NULL;
+	HRESULT result = FlApplicationDataAllocatePathBuffersForPath(FL_APPLICATION_DATA_DELETE_DIRECTORY_BUFFER_COUNT, FlApplicationDataIsRelativePath(directoryPathLength, directoryPath), &pathBuffers, &basePathLength, &basePath);
+	if (FAILED(result))
 	{
-		return E_OUTOFMEMORY;
+		return result;
 	}
 
-	HRESULT result = FlApplicationDataDeleteDirectoryWithPathBuffers(directoryPathLength, directoryPath, pathBuffers);
+	result = FlApplicationDataDeleteDirectoryWithPathBuffers(directoryPathLength, directoryPath, basePathLength, basePath, pathBuffers);
 	FlApplicationDataFreePathBuffers(pathBuffers);
 	return result;
 }
@@ -4107,9 +4316,9 @@ HRESULT FlDeleteDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(direct
 // ------------------------------------------------------------------------------------------------
 
 // Number of temporary path buffers that listing a directory needs, in the order in which they are
-// used: one for the path of the caller, which later holds the root directory of its volume and then
-// the entries that listing a directory returns, one for the normalized path of the directory, and
-// one for the path of the subdirectory that is opened.
+// laid out: one for the root directory of the volume of the path and then the entries that listing
+// a directory returns, one for the normalized path of the directory, and one for the path of the
+// subdirectory that is opened.
 #define FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT 3
 
 // Offsets in WCHARs of the normalized path of the directory and of the path of a subdirectory in
@@ -4121,7 +4330,7 @@ HRESULT FlDeleteDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(direct
 // size_t values in it, as FlListDirectoryUtf16 documents.
 #define FL_APPLICATION_DATA_DIRECTORY_ENTRY_LIST_ALIGNMENT sizeof(void*)
 
-FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataListDirectoryBufferCountCheck);
+FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT + FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataListDirectoryBufferCountCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_IS_POWER_OF_2(FL_APPLICATION_DATA_DIRECTORY_ENTRY_LIST_ALIGNMENT), FlApplicationDataDirectoryEntryListAlignmentCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(sizeof(size_t) == FL_APPLICATION_DATA_DIRECTORY_ENTRY_LIST_ALIGNMENT, FlApplicationDataDirectoryEntryListSizeAlignmentCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT((sizeof(FlDirectoryEntry) % FL_APPLICATION_DATA_DIRECTORY_ENTRY_LIST_ALIGNMENT) == 0, FlApplicationDataDirectoryEntrySizeCheck);
@@ -4240,36 +4449,33 @@ static void FlApplicationDataWriteDirectoryEntryList(_In_ const FlApplicationDat
 /*
 	Lists the directory at directoryPath, as FlListDirectoryUtf16 documents, into the list of a
 	directory, which must be empty and which the caller frees whatever the function returns.
-	directoryPath holds no null character and is not longer than FL_APPLICATION_DATA_MAX_PATH_LENGTH.
-	pathBuffers is FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT temporary path buffers, which are
-	page aligned. On success, the normalized path of the directory with the extended-length prefix
-	is at pathBuffers + FL_APPLICATION_DATA_LIST_DIRECTORY_PATH_OFFSET, the length of the path that
-	the paths of the entries are built on is written to basePathLength, and the buffer at
+	directoryPath holds no null character and is not longer than FL_APPLICATION_DATA_MAX_PATH_LENGTH,
+	and currentDirectory is the current directory that a relative path is resolved against, or
+	empty. pathBuffers is FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT temporary path buffers,
+	which are page aligned and do not hold the current directory. On success, the normalized path of
+	the directory with the extended-length prefix is at
+	pathBuffers + FL_APPLICATION_DATA_LIST_DIRECTORY_PATH_OFFSET, the length of the path that the
+	paths of the entries are built on is written to basePathLength, and the buffer at
 	pathBuffers + FL_APPLICATION_DATA_LIST_DIRECTORY_ENTRY_PATH_OFFSET is no longer used.
 */
-static HRESULT FlApplicationDataBuildDirectoryList(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _In_ int isRecursive, _Pre_writable_size_(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers, _Inout_ FlApplicationDataDirectoryList* list, _Out_ size_t* basePathLength)
+static HRESULT FlApplicationDataBuildDirectoryList(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _In_ size_t currentDirectoryLength, _In_reads_opt_(currentDirectoryLength) const WCHAR* currentDirectory, _In_ int isRecursive, _Pre_writable_size_(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers, _Inout_ FlApplicationDataDirectoryList* list, _Out_ size_t* basePathLength)
 {
 	assert(directoryPath != NULL && pathBuffers != NULL && list != NULL && basePathLength != NULL);
 	assert(directoryPathLength != 0 && directoryPathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
 	assert(list->entryCount == 0);
 	*basePathLength = 0;
 
-	// The buffer of the path of the caller is page aligned, so it later receives the entries of the
-	// directories that are listed.
-	WCHAR* callerPath = pathBuffers;
+	// The buffer of the root directory of the volume is page aligned, so it later receives the
+	// entries of the directories that are listed.
+	WCHAR* volumeRootBuffer = pathBuffers;
 	uint8_t* queryBuffer = (uint8_t*)(void*)pathBuffers;
 	WCHAR* path = pathBuffers + FL_APPLICATION_DATA_LIST_DIRECTORY_PATH_OFFSET;
 	WCHAR* entryPath = pathBuffers + FL_APPLICATION_DATA_LIST_DIRECTORY_ENTRY_PATH_OFFSET;
 
-	// The path is copied to a temporary path buffer before it is normalized, because
-	// FlApplicationDataNormalizePath needs the room that such a buffer has after the path. Nothing is
-	// written to the buffer of the caller before the whole directory has been listed, so it may
-	// even hold the path.
-	memcpy(callerPath, directoryPath, directoryPathLength * sizeof(WCHAR));
-	callerPath[directoryPathLength] = L'\0';
-
+	// The path of the caller is read only here, when it is normalized. Nothing is written to the
+	// buffer of the caller before the whole directory has been listed, so it may even hold the path.
 	size_t pathLength = 0;
-	HRESULT result = FlApplicationDataNormalizePath(directoryPathLength, callerPath, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, path, &pathLength);
+	HRESULT result = FlApplicationDataNormalizePath(directoryPathLength, directoryPath, currentDirectoryLength, currentDirectory, FL_APPLICATION_DATA_PATH_BUFFER_LENGTH, path, &pathLength);
 	assert(result != HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
 	if (FAILED(result))
 	{
@@ -4289,7 +4495,7 @@ static HRESULT FlApplicationDataBuildDirectoryList(_In_ size_t directoryPathLeng
 	// The path of the root directory of a volume ends with a path separator, which the paths of its
 	// entries do not repeat. Any other normalized path ends with the name of the directory.
 	size_t volumeRootLength = 0;
-	result = FlApplicationDataGetVolumeRootLength(pathLength, path, callerPath, &volumeRootLength);
+	result = FlApplicationDataGetVolumeRootLength(pathLength, path, volumeRootBuffer, &volumeRootLength);
 	if (FAILED(result))
 	{
 		return result;
@@ -4309,13 +4515,14 @@ static HRESULT FlApplicationDataBuildDirectoryList(_In_ size_t directoryPathLeng
 /*
 	Lists a directory into the buffer of the caller as FlListDirectoryUtf16 documents. directoryPath
 	is the path of the directory, which holds no null character and is not longer than
-	FL_APPLICATION_DATA_MAX_PATH_LENGTH, and the buffer of the caller has been validated as
+	FL_APPLICATION_DATA_MAX_PATH_LENGTH, currentDirectory is the current directory that a relative
+	path is resolved against, or empty, and the buffer of the caller has been validated as
 	FlListDirectoryUtf16 requires. pathBuffers is FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT
-	temporary path buffers, which are page aligned. The size of the list is written to
-	directoryEntryListSize when the function returns S_OK or
+	temporary path buffers, which are page aligned and do not hold the current directory. The size
+	of the list is written to directoryEntryListSize when the function returns S_OK or
 	HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER), and 0 otherwise.
 */
-static HRESULT FlApplicationDataListDirectoryWithPathBuffers(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _In_ int isRecursive, _In_ size_t directoryEntryListBufferSize, _Out_writes_bytes_to_opt_(directoryEntryListBufferSize, *directoryEntryListSize) FlDirectoryEntryList* directoryEntryListBuffer, _Out_ size_t* directoryEntryListSize, _Pre_writable_size_(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
+static HRESULT FlApplicationDataListDirectoryWithPathBuffers(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _In_ size_t currentDirectoryLength, _In_reads_opt_(currentDirectoryLength) const WCHAR* currentDirectory, _In_ int isRecursive, _In_ size_t directoryEntryListBufferSize, _Out_writes_bytes_to_opt_(directoryEntryListBufferSize, *directoryEntryListSize) FlDirectoryEntryList* directoryEntryListBuffer, _Out_ size_t* directoryEntryListSize, _Pre_writable_size_(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
 {
 	assert(directoryPath != NULL && directoryEntryListSize != NULL && pathBuffers != NULL);
 	assert(directoryPathLength != 0 && directoryPathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
@@ -4325,7 +4532,7 @@ static HRESULT FlApplicationDataListDirectoryWithPathBuffers(_In_ size_t directo
 	FlApplicationDataDirectoryList list;
 	memset(&list, 0, sizeof(FlApplicationDataDirectoryList));
 	size_t basePathLength = 0;
-	HRESULT result = FlApplicationDataBuildDirectoryList(directoryPathLength, directoryPath, isRecursive, pathBuffers, &list, &basePathLength);
+	HRESULT result = FlApplicationDataBuildDirectoryList(directoryPathLength, directoryPath, currentDirectoryLength, currentDirectory, isRecursive, pathBuffers, &list, &basePathLength);
 	const WCHAR* basePath = pathBuffers + FL_APPLICATION_DATA_LIST_DIRECTORY_PATH_OFFSET;
 
 	size_t listSize = 0;
@@ -4377,23 +4584,29 @@ HRESULT FlListDirectoryUtf16(_In_ size_t directoryPathLength, _In_reads_(directo
 		return E_INVALIDARG;
 	}
 
-	WCHAR* pathBuffers = FlApplicationDataAllocatePathBuffers(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT);
-	if (pathBuffers == NULL)
+	// A relative path is resolved against the current directory, which is read into one more
+	// temporary path buffer.
+	WCHAR* pathBuffers = NULL;
+	size_t currentDirectoryLength = 0;
+	const WCHAR* currentDirectory = NULL;
+	HRESULT result = FlApplicationDataAllocatePathBuffersForPath(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT, FlApplicationDataIsRelativePath(directoryPathLength, directoryPath), &pathBuffers, &currentDirectoryLength, &currentDirectory);
+	if (FAILED(result))
 	{
-		return E_OUTOFMEMORY;
+		return result;
 	}
 
-	HRESULT result = FlApplicationDataListDirectoryWithPathBuffers(directoryPathLength, directoryPath, recursive != FALSE, directoryEntryListBufferSize, directoryEntryListBuffer, directoryEntryListSize, pathBuffers);
+	result = FlApplicationDataListDirectoryWithPathBuffers(directoryPathLength, directoryPath, currentDirectoryLength, currentDirectory, recursive != FALSE, directoryEntryListBufferSize, directoryEntryListBuffer, directoryEntryListSize, pathBuffers);
 	FlApplicationDataFreePathBuffers(pathBuffers);
 	return result;
 }
 
 // Number of temporary path buffers that FlListDirectoryUtf8 needs: one for the UTF-16 form of the
 // path, followed by the buffers of listing a directory, the first two of which hold the UTF-8 form
-// that the UTF-16 path is converted back to until the listing begins.
+// that the UTF-16 path is converted back to until the listing begins. A relative path needs one
+// more after them for the current directory.
 #define FL_APPLICATION_DATA_LIST_DIRECTORY_UTF8_BUFFER_COUNT (FL_APPLICATION_DATA_LOAD_FILE_UTF16_PATH_BUFFER_COUNT + FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT)
 
-FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_LIST_DIRECTORY_UTF8_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataListDirectoryUtf8BufferCountCheck);
+FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_LIST_DIRECTORY_UTF8_BUFFER_COUNT + FL_APPLICATION_DATA_CURRENT_DIRECTORY_BUFFER_COUNT <= FL_APPLICATION_DATA_MAX_PATH_BUFFER_COUNT, FlApplicationDataListDirectoryUtf8BufferCountCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(FL_APPLICATION_DATA_LOAD_FILE_ROUND_TRIP_BUFFER_COUNT <= FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT, FlApplicationDataListDirectoryUtf8RoundTripBufferCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT((sizeof(FlDirectoryEntryUtf8) % FL_APPLICATION_DATA_DIRECTORY_ENTRY_LIST_ALIGNMENT) == 0, FlApplicationDataDirectoryEntryUtf8SizeCheck);
 FL_APPLICATION_DATA_STATIC_ASSERT(sizeof(FlDirectoryEntryListUtf8) == offsetof(FlDirectoryEntryListUtf8, entryList), FlApplicationDataDirectoryEntryListUtf8HeaderSizeCheck);
@@ -4520,13 +4733,14 @@ static void FlApplicationDataWriteDirectoryEntryListUtf8(_In_ const FlApplicatio
 /*
 	Lists a directory into the buffer of the caller as FlListDirectoryUtf8 documents. directoryPath
 	is the UTF-16 form of the path of the directory, which holds no null character and is not longer
-	than FL_APPLICATION_DATA_MAX_PATH_LENGTH, and the buffer of the caller has been validated as
+	than FL_APPLICATION_DATA_MAX_PATH_LENGTH, currentDirectory is the current directory that a
+	relative path is resolved against, or empty, and the buffer of the caller has been validated as
 	FlListDirectoryUtf8 requires. pathBuffers is FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT
-	temporary path buffers, which are page aligned and do not hold directoryPath. The size of the
-	list is written to directoryEntryListSize when the function returns S_OK or
-	HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER), and 0 otherwise.
+	temporary path buffers, which are page aligned and hold neither directoryPath nor the current
+	directory. The size of the list is written to directoryEntryListSize when the function returns
+	S_OK or HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER), and 0 otherwise.
 */
-static HRESULT FlApplicationDataListDirectoryUtf8WithPathBuffers(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _In_ int isRecursive, _In_ size_t directoryEntryListBufferSize, _Out_writes_bytes_to_opt_(directoryEntryListBufferSize, *directoryEntryListSize) FlDirectoryEntryListUtf8* directoryEntryListBuffer, _Out_ size_t* directoryEntryListSize, _Pre_writable_size_(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
+static HRESULT FlApplicationDataListDirectoryUtf8WithPathBuffers(_In_ size_t directoryPathLength, _In_reads_(directoryPathLength) const WCHAR* directoryPath, _In_ size_t currentDirectoryLength, _In_reads_opt_(currentDirectoryLength) const WCHAR* currentDirectory, _In_ int isRecursive, _In_ size_t directoryEntryListBufferSize, _Out_writes_bytes_to_opt_(directoryEntryListBufferSize, *directoryEntryListSize) FlDirectoryEntryListUtf8* directoryEntryListBuffer, _Out_ size_t* directoryEntryListSize, _Pre_writable_size_(FL_APPLICATION_DATA_LIST_DIRECTORY_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH) WCHAR* pathBuffers)
 {
 	assert(directoryPath != NULL && directoryEntryListSize != NULL && pathBuffers != NULL);
 	assert(directoryPathLength != 0 && directoryPathLength <= FL_APPLICATION_DATA_MAX_PATH_LENGTH);
@@ -4536,7 +4750,7 @@ static HRESULT FlApplicationDataListDirectoryUtf8WithPathBuffers(_In_ size_t dir
 	FlApplicationDataDirectoryList list;
 	memset(&list, 0, sizeof(FlApplicationDataDirectoryList));
 	size_t basePathLength = 0;
-	HRESULT result = FlApplicationDataBuildDirectoryList(directoryPathLength, directoryPath, isRecursive, pathBuffers, &list, &basePathLength);
+	HRESULT result = FlApplicationDataBuildDirectoryList(directoryPathLength, directoryPath, currentDirectoryLength, currentDirectory, isRecursive, pathBuffers, &list, &basePathLength);
 
 	// The buffer of the path of a subdirectory is no longer used when the list is complete, so the
 	// UTF-16 paths of the entries are built in it, on the path of the directory.
@@ -4595,10 +4809,17 @@ HRESULT FlListDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(director
 		return E_INVALIDARG;
 	}
 
-	WCHAR* pathBuffers = FlApplicationDataAllocatePathBuffers(FL_APPLICATION_DATA_LIST_DIRECTORY_UTF8_BUFFER_COUNT);
-	if (pathBuffers == NULL)
+	// The buffers are allocated before the path is converted to UTF-16, so whether the current
+	// directory is read is decided from the UTF-8 form of the path. A relative path is resolved
+	// against the current directory, which is read into one more temporary path buffer after the
+	// others.
+	WCHAR* pathBuffers = NULL;
+	size_t currentDirectoryLength = 0;
+	const WCHAR* currentDirectory = NULL;
+	HRESULT result = FlApplicationDataAllocatePathBuffersForPath(FL_APPLICATION_DATA_LIST_DIRECTORY_UTF8_BUFFER_COUNT, FlApplicationDataMayBeRelativePathUtf8(directoryPathLength, directoryPath), &pathBuffers, &currentDirectoryLength, &currentDirectory);
+	if (FAILED(result))
 	{
-		return E_OUTOFMEMORY;
+		return result;
 	}
 
 	// The first buffer receives the UTF-16 form of the path. The buffers after it hold the UTF-8 form
@@ -4607,11 +4828,22 @@ HRESULT FlListDirectoryUtf8(_In_ size_t directoryPathLength, _In_reads_(director
 	WCHAR* listPathBuffers = pathBuffers + (FL_APPLICATION_DATA_LOAD_FILE_UTF16_PATH_BUFFER_COUNT * FL_APPLICATION_DATA_PATH_BUFFER_LENGTH);
 	char* roundTripBuffer = (char*)listPathBuffers;
 	size_t utf16PathLength = 0;
-	HRESULT result = FlApplicationDataConvertPathToUtf16(directoryPathLength, directoryPath, utf16Path, roundTripBuffer, &utf16PathLength);
+	result = FlApplicationDataConvertPathToUtf16(directoryPathLength, directoryPath, utf16Path, roundTripBuffer, &utf16PathLength);
 	if (SUCCEEDED(result))
 	{
 		assert(utf16PathLength != 0 && !FlApplicationDataPathHasNullCharacter(utf16PathLength, utf16Path));
-		result = FlApplicationDataListDirectoryUtf8WithPathBuffers(utf16PathLength, utf16Path, recursive != FALSE, directoryEntryListBufferSize, directoryEntryListBuffer, directoryEntryListSize, listPathBuffers);
+
+		// The current directory is used only for a path that is relative in its UTF-16 form, which is
+		// the form that is normalized. Every such path may be relative in UTF-8 too, so it always has
+		// the current directory.
+		int isRelativePath = FlApplicationDataIsRelativePath(utf16PathLength, utf16Path);
+		assert(!isRelativePath || currentDirectory != NULL);
+		if (!isRelativePath)
+		{
+			currentDirectoryLength = 0;
+			currentDirectory = NULL;
+		}
+		result = FlApplicationDataListDirectoryUtf8WithPathBuffers(utf16PathLength, utf16Path, currentDirectoryLength, currentDirectory, recursive != FALSE, directoryEntryListBufferSize, directoryEntryListBuffer, directoryEntryListSize, listPathBuffers);
 	}
 
 	FlApplicationDataFreePathBuffers(pathBuffers);

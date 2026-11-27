@@ -108,9 +108,17 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLength(SIZE_T pathLength, co
 			{
 				++shareLength;
 			}
-			if (!shareLength || (path[9 + serverLength + shareLength] != L'\\' && path[9 + serverLength + shareLength] != L'/'))
+			// The share name ends at a separator or at the end of the path. A share name that runs to
+			// the end of the path makes a volume root without a separator at its end, such as
+			// "\\server\share", which FlWin32IsVolumeRootSeparatorMissing recognizes. The character
+			// after the path is never read.
+			if (!shareLength)
 			{
 				return 0;
+			}
+			if ((9 + serverLength + shareLength) >= pathLength)
+			{
+				return 9 + serverLength + shareLength;
 			}
 			return 10 + serverLength + shareLength;
 		}
@@ -124,6 +132,55 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLength(SIZE_T pathLength, co
 		if (pathLength > 6 && (path[4] != L'\\' && path[4] != L'/') && path[5] == L':' && (path[6] == L'\\' || path[6] == L'/'))
 		{
 			return 7;
+		}
+		else if (pathLength > 48 &&
+			(path[4] == L'V' || path[4] == L'v') &&
+			(path[5] == L'O' || path[5] == L'o') &&
+			(path[6] == L'L' || path[6] == L'l') &&
+			(path[7] == L'U' || path[7] == L'u') &&
+			(path[8] == L'M' || path[8] == L'm') &&
+			(path[9] == L'E' || path[9] == L'e') &&
+			path[10] == L'{' &&
+			FL_IS_HEX_WCHAR(path[11]) &&
+			FL_IS_HEX_WCHAR(path[12]) &&
+			FL_IS_HEX_WCHAR(path[13]) &&
+			FL_IS_HEX_WCHAR(path[14]) &&
+			FL_IS_HEX_WCHAR(path[15]) &&
+			FL_IS_HEX_WCHAR(path[16]) &&
+			FL_IS_HEX_WCHAR(path[17]) &&
+			FL_IS_HEX_WCHAR(path[18]) &&
+			path[19] == L'-' &&
+			FL_IS_HEX_WCHAR(path[20]) &&
+			FL_IS_HEX_WCHAR(path[21]) &&
+			FL_IS_HEX_WCHAR(path[22]) &&
+			FL_IS_HEX_WCHAR(path[23]) &&
+			path[24] == L'-' &&
+			FL_IS_HEX_WCHAR(path[25]) &&
+			FL_IS_HEX_WCHAR(path[26]) &&
+			FL_IS_HEX_WCHAR(path[27]) &&
+			FL_IS_HEX_WCHAR(path[28]) &&
+			path[29] == L'-' &&
+			FL_IS_HEX_WCHAR(path[30]) &&
+			FL_IS_HEX_WCHAR(path[31]) &&
+			FL_IS_HEX_WCHAR(path[32]) &&
+			FL_IS_HEX_WCHAR(path[33]) &&
+			path[34] == L'-' &&
+			FL_IS_HEX_WCHAR(path[35]) &&
+			FL_IS_HEX_WCHAR(path[36]) &&
+			FL_IS_HEX_WCHAR(path[37]) &&
+			FL_IS_HEX_WCHAR(path[38]) &&
+			FL_IS_HEX_WCHAR(path[39]) &&
+			FL_IS_HEX_WCHAR(path[40]) &&
+			FL_IS_HEX_WCHAR(path[41]) &&
+			FL_IS_HEX_WCHAR(path[42]) &&
+			FL_IS_HEX_WCHAR(path[43]) &&
+			FL_IS_HEX_WCHAR(path[44]) &&
+			FL_IS_HEX_WCHAR(path[45]) &&
+			FL_IS_HEX_WCHAR(path[46]) &&
+			path[47] == L'}' &&
+			path[48] == L'\\')
+		{
+			return 49;
 		}
 		else if (pathLength > 7 && (path[4] == L'U' || path[4] == L'u') && (path[5] == L'N' || path[5] == L'n') && (path[6] == L'C' || path[6] == L'c') && (path[7] == L'\\' || path[7] == L'/'))
 		{
@@ -141,9 +198,17 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLength(SIZE_T pathLength, co
 			{
 				++shareLength;
 			}
-			if (!shareLength || (path[9 + serverLength + shareLength] != L'\\' && path[9 + serverLength + shareLength] != L'/'))
+			// The share name ends at a separator or at the end of the path. A share name that runs to
+			// the end of the path makes a volume root without a separator at its end, such as
+			// "\\server\share", which FlWin32IsVolumeRootSeparatorMissing recognizes. The character
+			// after the path is never read.
+			if (!shareLength)
 			{
 				return 0;
+			}
+			if ((9 + serverLength + shareLength) >= pathLength)
+			{
+				return 9 + serverLength + shareLength;
 			}
 			return 10 + serverLength + shareLength;
 		}
@@ -174,9 +239,17 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLength(SIZE_T pathLength, co
 			{
 				++shareLength;
 			}
-			if (!shareLength || (path[3 + serverLength + shareLength] != L'\\' && path[3 + serverLength + shareLength] != L'/'))
+			// The share name ends at a separator or at the end of the path. A share name that runs to
+			// the end of the path makes a volume root without a separator at its end, such as
+			// "\\server\share", which FlWin32IsVolumeRootSeparatorMissing recognizes. The character
+			// after the path is never read.
+			if (!shareLength)
 			{
 				return 0;
+			}
+			if ((3 + serverLength + shareLength) >= pathLength)
+			{
+				return 3 + serverLength + shareLength;
 			}
 			return 4 + serverLength + shareLength;
 		}
@@ -185,6 +258,16 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLength(SIZE_T pathLength, co
 			return 0;
 		}
 	}
+}
+
+// Returns TRUE when the volume root of a path, which is its first volumePartLength characters as
+// FlWin32AbsolutePathVolumeDirectoryPartLength finds them, does not end with a separator. Every
+// volume root ends with one, except the root of a UNC share whose share name runs to the end of the
+// path, such as "\\server\share". Nothing can follow such a root, and its fully qualified form and
+// its volume root get the separator.
+static BOOL FlWin32IsVolumeRootSeparatorMissing(SIZE_T volumePartLength, const WCHAR* path)
+{
+	return volumePartLength && path[volumePartLength - 1] != L'\\' && path[volumePartLength - 1] != L'/';
 }
 
 BOOL FlWin32IsPathFullyQualified(_In_ SIZE_T pathLength, _In_reads_(pathLength) const WCHAR* path)
@@ -222,7 +305,7 @@ BOOL FlWin32IsPathFullyQualified(_In_ SIZE_T pathLength, _In_reads_(pathLength) 
 	return TRUE;
 }
 
-_Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifiedPath(_In_ SIZE_T pathLength, _In_reads_(pathLength) const WCHAR* path, _In_ SIZE_T basePathLength, _In_reads_(basePathLength) const WCHAR* basePath, _In_ SIZE_T pathBufferSize, _Out_writes_to_opt_(pathBufferSize, return) WCHAR* pathBuffer)
+_Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifiedPath(_In_ SIZE_T pathLength, _In_reads_(pathLength) const WCHAR* path, _In_ SIZE_T basePathLength, _In_reads_opt_(basePathLength) _When_(basePathLength != 0, _Pre_notnull_) const WCHAR* basePath, _In_ SIZE_T pathBufferSize, _Out_writes_to_opt_(pathBufferSize, return) WCHAR* pathBuffer)
 {
 	size_t pathVolumePartLength = FlWin32AbsolutePathVolumeDirectoryPartLength(pathLength, path);
 	// Remove trailing '\' if Path is longer than volume directory Path. Volume directory length is zero when Path is relative
@@ -258,7 +341,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 
 		// The length is counted exactly as the components are written below: empty components, which
 		// repeated separators make, and "." components are skipped in both, so the two always agree.
-		size_t fullyQualifiedLength = pathVolumePartLength;
+		// A share root without a separator at its end gets one.
+		BOOL rootSeparatorMissing = FlWin32IsVolumeRootSeparatorMissing(pathVolumePartLength, path);
+		size_t fullyQualifiedLength = pathVolumePartLength + (rootSeparatorMissing ? 1 : 0);
 		size_t keptComponentCount = 0;
 		size_t unresolvedEraseCount = 0;
 		for (size_t offset = pathLength; offset != pathVolumePartLength;)
@@ -370,6 +455,13 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			}
 		}
 
+		// A share root without a separator at its end has no components after it.
+		if (rootSeparatorMissing)
+		{
+			writeOffset--;
+			pathBuffer[writeOffset] = L'\\';
+		}
+
 		for (size_t pathVolumePartCopyEnd = (addExtendedPrefix ? (networkPath ? 6 : 4) : ((removeExtendedPrefix && networkPath) ? 2 : 0)), volumePartReadOffset = pathVolumePartLength - 1; writeOffset != pathVolumePartCopyEnd;)
 		{
 			WCHAR pathVolumePartCharacter = path[volumePartReadOffset];
@@ -400,16 +492,18 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 	{
 		// Relative Path to fully qualified Path
 
-		// Get volume Path part of the base directory
+		// Get volume Path part of the base directory. The base directory must be absolute, which an
+		// empty base directory is not. A base directory without a volume root can not be resolved to
+		// a fully qualified path, and the lengths computed below are only valid when it has one.
 		size_t basePathVolumePartLength = FlWin32AbsolutePathVolumeDirectoryPartLength(basePathLength, basePath);
-		// Remove trailing '\' if Path is longer than volume directory Path. Volume directory length is zero when Path is relative
-		if (basePathLength && (basePathLength > basePathVolumePartLength) && ((basePath[basePathLength - 1] == L'\\') || (basePath[basePathLength - 1] == L'/')))
-		{
-			basePathLength--;
-		}
-		if (!basePathLength)
+		if (!basePathVolumePartLength)
 		{
 			return 0;
+		}
+		// Remove trailing '\' if Path is longer than volume directory Path.
+		if ((basePathLength > basePathVolumePartLength) && ((basePath[basePathLength - 1] == L'\\') || (basePath[basePathLength - 1] == L'/')))
+		{
+			basePathLength--;
 		}
 
 		BOOL basePathExtendedPrefix = ((basePathLength > 4 && basePath[0] == L'\\' && basePath[1] == L'?' && basePath[2] == L'?' && basePath[3] == L'\\') || (basePathLength > 4 && basePath[0] == L'\\' && basePath[1] == L'\\' && basePath[2] == L'?' && basePath[3] == L'\\'));
@@ -472,8 +566,10 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 		}
 
 		// Get the base Path component count and length after making it fully qualified. Also erase components as required from the relative sub Path
+		// A share root without a separator at its end gets one.
+		BOOL basePathRootSeparatorMissing = FlWin32IsVolumeRootSeparatorMissing(basePathVolumePartLength, basePath);
 		size_t basePathComponentCount = 0;
-		size_t basePathFullyQualifiedLength = basePathVolumePartLength;
+		size_t basePathFullyQualifiedLength = basePathVolumePartLength + (basePathRootSeparatorMissing ? 1 : 0);
 		if (basePathLength == basePathVolumePartLength && relativePathComponentEraseCount)
 		{
 			return 0;
@@ -522,10 +618,15 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			basePathFullyQualifiedLength--;
 		}
 		
-		size_t fullyQualifiedLength = basePathFullyQualifiedLength + ((relativePathLength && (basePathFullyQualifiedLength != basePathVolumePartLength)) ? 1 : 0) + relativePathLength;
+		// A separator comes between the base path and the relative path only when the base path has a
+		// component after its volume root, because the volume root ends with one.
+		size_t fullyQualifiedLength = basePathFullyQualifiedLength + ((relativePathLength && basePathComponentCount) ? 1 : 0) + relativePathLength;
 		
 		BOOL addExtendedPrefix = FALSE;
 		BOOL removeExtendedPrefix = FALSE;
+		// A volume GUID path is only valid with its extended prefix, so the prefix is never removed
+		// from it, as for an absolute path.
+		BOOL basePathVolumeGuidPath = basePathExtendedPrefix && !basePathNetworkPath && basePathVolumePartLength == 49;
 		if ((!basePathExtendedPrefix && (fullyQualifiedLength > (MAX_PATH - 1))) || (basePathExtendedPrefix && ((basePathNetworkPath ? (fullyQualifiedLength - 6) : (fullyQualifiedLength - 4)) > (MAX_PATH - 1))))
 		{
 			if (!basePathExtendedPrefix)
@@ -537,7 +638,7 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 		}
 		else
 		{
-			if (basePathExtendedPrefix)
+			if (basePathExtendedPrefix && !basePathVolumeGuidPath)
 			{
 				removeExtendedPrefix = TRUE;
 				basePathFullyQualifiedLength -= basePathNetworkPath ? 6 : 4;
@@ -637,6 +738,13 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			}
 		}
 
+		// A share root without a separator at its end has no components after it.
+		if (basePathRootSeparatorMissing)
+		{
+			writeOffset--;
+			pathBuffer[writeOffset] = L'\\';
+		}
+
 		for (size_t pathVolumePartCopyEnd = (addExtendedPrefix ? (basePathNetworkPath ? 6 : 4) : ((removeExtendedPrefix && basePathNetworkPath) ? 2 : 0)), volumePartReadOffset = basePathVolumePartLength - 1; writeOffset != pathVolumePartCopyEnd;)
 		{
 			WCHAR pathVolumePartCharacter = basePath[volumePartReadOffset];
@@ -665,7 +773,7 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 	}
 }
 
-_Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirectoryPath(_In_ SIZE_T pathLength, _In_reads_(pathLength) const WCHAR* path, _In_ SIZE_T basePathLength, _In_reads_(basePathLength) const WCHAR* basePath, _In_ SIZE_T pathBufferSize, _Out_writes_to_opt_(pathBufferSize,return) WCHAR* pathBuffer)
+_Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirectoryPath(_In_ SIZE_T pathLength, _In_reads_(pathLength) const WCHAR* path, _In_ SIZE_T basePathLength, _In_reads_opt_(basePathLength) _When_(basePathLength != 0, _Pre_notnull_) const WCHAR* basePath, _In_ SIZE_T pathBufferSize, _Out_writes_to_opt_(pathBufferSize,return) WCHAR* pathBuffer)
 {
 	size_t pathVolumePartLength = FlWin32AbsolutePathVolumeDirectoryPartLength(pathLength, path);
 	size_t componentEraseCountFromRelativePath = 0;
@@ -781,7 +889,9 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirect
 		}
 	}
 
-	size_t fullyQualifiedLength = pathVolumePartLength;
+	// A share root without a separator at its end gets one.
+	BOOL rootSeparatorMissing = FlWin32IsVolumeRootSeparatorMissing(pathVolumePartLength, path);
+	size_t fullyQualifiedLength = pathVolumePartLength + (rootSeparatorMissing ? 1 : 0);
 	BOOL addExtendedPrefix = FALSE;
 	BOOL removeExtendedPrefix = FALSE;
 	BOOL volumeGuidPath = extendedPrefix && !networkPath && pathVolumePartLength == 49;
@@ -807,7 +917,13 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirect
 		return fullyQualifiedLength;
 	}
 
-	for (size_t pathVolumePartCopyEnd = (addExtendedPrefix ? (networkPath ? 6 : 4) : ((removeExtendedPrefix && networkPath) ? 2 : 0)), writeOffset = fullyQualifiedLength, readOffset = pathVolumePartLength - 1; writeOffset != pathVolumePartCopyEnd;)
+	size_t writeOffset = fullyQualifiedLength;
+	if (rootSeparatorMissing)
+	{
+		writeOffset--;
+		pathBuffer[writeOffset] = L'\\';
+	}
+	for (size_t pathVolumePartCopyEnd = (addExtendedPrefix ? (networkPath ? 6 : 4) : ((removeExtendedPrefix && networkPath) ? 2 : 0)), readOffset = pathVolumePartLength - 1; writeOffset != pathVolumePartCopyEnd;)
 	{
 		WCHAR pathVolumePartCharacter = path[readOffset];
 		readOffset--;
@@ -907,9 +1023,17 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLengthUtf8(SIZE_T pathLength
 			{
 				++shareLength;
 			}
-			if (!shareLength || (path[9 + serverLength + shareLength] != '\\' && path[9 + serverLength + shareLength] != '/'))
+			// The share name ends at a separator or at the end of the path. A share name that runs to
+			// the end of the path makes a volume root without a separator at its end, such as
+			// "\\server\share", which FlWin32IsVolumeRootSeparatorMissing recognizes. The character
+			// after the path is never read.
+			if (!shareLength)
 			{
 				return 0;
+			}
+			if ((9 + serverLength + shareLength) >= pathLength)
+			{
+				return 9 + serverLength + shareLength;
 			}
 			return 10 + serverLength + shareLength;
 		}
@@ -923,6 +1047,55 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLengthUtf8(SIZE_T pathLength
 		if (pathLength > 6 && (path[4] != '\\' && path[4] != '/') && path[5] == ':' && (path[6] == '\\' || path[6] == '/'))
 		{
 			return 7;
+		}
+		else if (pathLength > 48 &&
+			(path[4] == 'V' || path[4] == 'v') &&
+			(path[5] == 'O' || path[5] == 'o') &&
+			(path[6] == 'L' || path[6] == 'l') &&
+			(path[7] == 'U' || path[7] == 'u') &&
+			(path[8] == 'M' || path[8] == 'm') &&
+			(path[9] == 'E' || path[9] == 'e') &&
+			path[10] == '{' &&
+			FL_IS_HEX_CHAR(path[11]) &&
+			FL_IS_HEX_CHAR(path[12]) &&
+			FL_IS_HEX_CHAR(path[13]) &&
+			FL_IS_HEX_CHAR(path[14]) &&
+			FL_IS_HEX_CHAR(path[15]) &&
+			FL_IS_HEX_CHAR(path[16]) &&
+			FL_IS_HEX_CHAR(path[17]) &&
+			FL_IS_HEX_CHAR(path[18]) &&
+			path[19] == '-' &&
+			FL_IS_HEX_CHAR(path[20]) &&
+			FL_IS_HEX_CHAR(path[21]) &&
+			FL_IS_HEX_CHAR(path[22]) &&
+			FL_IS_HEX_CHAR(path[23]) &&
+			path[24] == '-' &&
+			FL_IS_HEX_CHAR(path[25]) &&
+			FL_IS_HEX_CHAR(path[26]) &&
+			FL_IS_HEX_CHAR(path[27]) &&
+			FL_IS_HEX_CHAR(path[28]) &&
+			path[29] == '-' &&
+			FL_IS_HEX_CHAR(path[30]) &&
+			FL_IS_HEX_CHAR(path[31]) &&
+			FL_IS_HEX_CHAR(path[32]) &&
+			FL_IS_HEX_CHAR(path[33]) &&
+			path[34] == '-' &&
+			FL_IS_HEX_CHAR(path[35]) &&
+			FL_IS_HEX_CHAR(path[36]) &&
+			FL_IS_HEX_CHAR(path[37]) &&
+			FL_IS_HEX_CHAR(path[38]) &&
+			FL_IS_HEX_CHAR(path[39]) &&
+			FL_IS_HEX_CHAR(path[40]) &&
+			FL_IS_HEX_CHAR(path[41]) &&
+			FL_IS_HEX_CHAR(path[42]) &&
+			FL_IS_HEX_CHAR(path[43]) &&
+			FL_IS_HEX_CHAR(path[44]) &&
+			FL_IS_HEX_CHAR(path[45]) &&
+			FL_IS_HEX_CHAR(path[46]) &&
+			path[47] == '}' &&
+			path[48] == '\\')
+		{
+			return 49;
 		}
 		else if (pathLength > 7 && (path[4] == 'U' || path[4] == 'u') && (path[5] == 'N' || path[5] == 'n') && (path[6] == 'C' || path[6] == 'c') && (path[7] == '\\' || path[7] == '/'))
 		{
@@ -940,9 +1113,17 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLengthUtf8(SIZE_T pathLength
 			{
 				++shareLength;
 			}
-			if (!shareLength || (path[9 + serverLength + shareLength] != '\\' && path[9 + serverLength + shareLength] != '/'))
+			// The share name ends at a separator or at the end of the path. A share name that runs to
+			// the end of the path makes a volume root without a separator at its end, such as
+			// "\\server\share", which FlWin32IsVolumeRootSeparatorMissing recognizes. The character
+			// after the path is never read.
+			if (!shareLength)
 			{
 				return 0;
+			}
+			if ((9 + serverLength + shareLength) >= pathLength)
+			{
+				return 9 + serverLength + shareLength;
 			}
 			return 10 + serverLength + shareLength;
 		}
@@ -973,9 +1154,17 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLengthUtf8(SIZE_T pathLength
 			{
 				++shareLength;
 			}
-			if (!shareLength || (path[3 + serverLength + shareLength] != '\\' && path[3 + serverLength + shareLength] != '/'))
+			// The share name ends at a separator or at the end of the path. A share name that runs to
+			// the end of the path makes a volume root without a separator at its end, such as
+			// "\\server\share", which FlWin32IsVolumeRootSeparatorMissing recognizes. The character
+			// after the path is never read.
+			if (!shareLength)
 			{
 				return 0;
+			}
+			if ((3 + serverLength + shareLength) >= pathLength)
+			{
+				return 3 + serverLength + shareLength;
 			}
 			return 4 + serverLength + shareLength;
 		}
@@ -984,6 +1173,12 @@ static SIZE_T FlWin32AbsolutePathVolumeDirectoryPartLengthUtf8(SIZE_T pathLength
 			return 0;
 		}
 	}
+}
+
+// The UTF-8 counterpart of FlWin32IsVolumeRootSeparatorMissing.
+static BOOL FlWin32IsVolumeRootSeparatorMissingUtf8(SIZE_T volumePartLength, const char* path)
+{
+	return volumePartLength && path[volumePartLength - 1] != '\\' && path[volumePartLength - 1] != '/';
 }
 
 BOOL FlWin32IsPathFullyQualifiedUtf8(_In_ SIZE_T pathLength, _In_reads_(pathLength) const char* path)
@@ -1022,7 +1217,7 @@ BOOL FlWin32IsPathFullyQualifiedUtf8(_In_ SIZE_T pathLength, _In_reads_(pathLeng
 	return TRUE;
 }
 
-_Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifiedPathUtf8(_In_ SIZE_T pathLength, _In_reads_(pathLength) const char* path, _In_ SIZE_T basePathLength, _In_reads_(basePathLength) const char* basePath, _In_ SIZE_T pathBufferSize, _Out_writes_to_opt_(pathBufferSize,return) char* pathBuffer)
+_Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifiedPathUtf8(_In_ SIZE_T pathLength, _In_reads_(pathLength) const char* path, _In_ SIZE_T basePathLength, _In_reads_opt_(basePathLength) _When_(basePathLength != 0, _Pre_notnull_) const char* basePath, _In_ SIZE_T pathBufferSize, _Out_writes_to_opt_(pathBufferSize,return) char* pathBuffer)
 {
 	size_t pathVolumePartLength = FlWin32AbsolutePathVolumeDirectoryPartLengthUtf8(pathLength, path);
 	// Remove trailing '\' if Path is longer than volume directory Path. Volume directory length is zero when Path is relative
@@ -1058,8 +1253,10 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 
 		// The length is counted exactly as the components are written below: empty components, which
 		// repeated separators make, and "." components are skipped in both, so the two always agree.
-		size_t fullyQualifiedLength = pathVolumePartLength;
-		size_t fullyQualifiedUtf16Length = FlConvertUtf8ToUtf16(pathVolumePartLength, path, 0, 0);
+		// A share root without a separator at its end gets one.
+		BOOL rootSeparatorMissing = FlWin32IsVolumeRootSeparatorMissingUtf8(pathVolumePartLength, path);
+		size_t fullyQualifiedLength = pathVolumePartLength + (rootSeparatorMissing ? 1 : 0);
+		size_t fullyQualifiedUtf16Length = FlConvertUtf8ToUtf16(pathVolumePartLength, path, 0, 0) + (rootSeparatorMissing ? 1 : 0);
 		size_t keptComponentCount = 0;
 		size_t unresolvedEraseCount = 0;
 		for (size_t offset = pathLength; offset != pathVolumePartLength;)
@@ -1177,6 +1374,13 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			}
 		}
 
+		// A share root without a separator at its end has no components after it.
+		if (rootSeparatorMissing)
+		{
+			writeOffset--;
+			pathBuffer[writeOffset] = '\\';
+		}
+
 		for (size_t pathVolumePartCopyEnd = (addExtendedPrefix ? (networkPath ? 6 : 4) : ((removeExtendedPrefix && networkPath) ? 2 : 0)), volumePartReadOffset = pathVolumePartLength - 1; writeOffset != pathVolumePartCopyEnd;)
 		{
 			char pathVolumePartCharacter = path[volumePartReadOffset];
@@ -1207,16 +1411,18 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 	{
 		// Relative Path to fully qualified Path
 
-		// Get volume Path part of the base directory
+		// Get volume Path part of the base directory. The base directory must be absolute, which an
+		// empty base directory is not. A base directory without a volume root can not be resolved to
+		// a fully qualified path, and the lengths computed below are only valid when it has one.
 		size_t basePathVolumePartLength = FlWin32AbsolutePathVolumeDirectoryPartLengthUtf8(basePathLength, basePath);
-		// Remove trailing '\' if Path is longer than volume directory Path. Volume directory length is zero when Path is relative
-		if (basePathLength && (basePathLength > basePathVolumePartLength) && ((basePath[basePathLength - 1] == '\\') || (basePath[basePathLength - 1] == '/')))
-		{
-			basePathLength--;
-		}
-		if (!basePathLength)
+		if (!basePathVolumePartLength)
 		{
 			return 0;
+		}
+		// Remove trailing '\' if Path is longer than volume directory Path.
+		if ((basePathLength > basePathVolumePartLength) && ((basePath[basePathLength - 1] == '\\') || (basePath[basePathLength - 1] == '/')))
+		{
+			basePathLength--;
 		}
 
 		BOOL basePathExtendedPrefix = ((basePathLength > 4 && basePath[0] == '\\' && basePath[1] == '?' && basePath[2] == '?' && basePath[3] == '\\') || (basePathLength > 4 && basePath[0] == '\\' && basePath[1] == '\\' && basePath[2] == '?' && basePath[3] == '\\'));
@@ -1282,9 +1488,11 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 		}
 
 		// Get the base Path component count and length after making it fully qualified. Also erase components as required from the relative sub Path
+		// A share root without a separator at its end gets one.
+		BOOL basePathRootSeparatorMissing = FlWin32IsVolumeRootSeparatorMissingUtf8(basePathVolumePartLength, basePath);
 		size_t basePathComponentCount = 0;
-		size_t basePathFullyQualifiedLength = basePathVolumePartLength;
-		size_t basePathFullyQualifiedUtf16Length = FlConvertUtf8ToUtf16(basePathVolumePartLength, basePath, 0, 0);
+		size_t basePathFullyQualifiedLength = basePathVolumePartLength + (basePathRootSeparatorMissing ? 1 : 0);
+		size_t basePathFullyQualifiedUtf16Length = FlConvertUtf8ToUtf16(basePathVolumePartLength, basePath, 0, 0) + (basePathRootSeparatorMissing ? 1 : 0);
 		if (basePathLength == basePathVolumePartLength && relativePathComponentEraseCount)
 		{
 			return 0;
@@ -1335,12 +1543,17 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			basePathFullyQualifiedUtf16Length--;
 		}
 
-		BOOL addBasePathSeparator = relativePathLength && (basePathFullyQualifiedLength != basePathVolumePartLength);
+		// A separator comes between the base path and the relative path only when the base path has a
+		// component after its volume root, because the volume root ends with one.
+		BOOL addBasePathSeparator = relativePathLength && basePathComponentCount;
 		size_t fullyQualifiedUtf16Length = basePathFullyQualifiedUtf16Length + (addBasePathSeparator ? 1 : 0) + relativePathUtf16Length;
 		size_t fullyQualifiedLength = basePathFullyQualifiedLength + (addBasePathSeparator ? 1 : 0) + relativePathLength;
 
 		BOOL addExtendedPrefix = FALSE;
 		BOOL removeExtendedPrefix = FALSE;
+		// A volume GUID path is only valid with its extended prefix, so the prefix is never removed
+		// from it, as for an absolute path.
+		BOOL basePathVolumeGuidPath = basePathExtendedPrefix && !basePathNetworkPath && basePathVolumePartLength == 49;
 		if ((!basePathExtendedPrefix && (fullyQualifiedUtf16Length > (MAX_PATH - 1))) || (basePathExtendedPrefix && ((basePathNetworkPath ? (fullyQualifiedUtf16Length - 6) : (fullyQualifiedUtf16Length - 4)) > (MAX_PATH - 1))))
 		{
 			if (!basePathExtendedPrefix)
@@ -1354,7 +1567,7 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 		}
 		else
 		{
-			if (basePathExtendedPrefix)
+			if (basePathExtendedPrefix && !basePathVolumeGuidPath)
 			{
 				removeExtendedPrefix = TRUE;
 				size_t lengthAdjust = basePathNetworkPath ? 6 : 4;
@@ -1456,6 +1669,13 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 			}
 		}
 
+		// A share root without a separator at its end has no components after it.
+		if (basePathRootSeparatorMissing)
+		{
+			writeOffset--;
+			pathBuffer[writeOffset] = '\\';
+		}
+
 		for (size_t pathVolumePartCopyEnd = (addExtendedPrefix ? (basePathNetworkPath ? 6 : 4) : ((removeExtendedPrefix && basePathNetworkPath) ? 2 : 0)), volumePartReadOffset = basePathVolumePartLength - 1; writeOffset != pathVolumePartCopyEnd;)
 		{
 			char pathVolumePartCharacter = basePath[volumePartReadOffset];
@@ -1484,7 +1704,7 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetFullyQualifi
 	}
 }
 
-_Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirectoryPathUtf8(_In_ SIZE_T pathLength, _In_reads_(pathLength) const char* path, _In_ SIZE_T basePathLength, _In_reads_(basePathLength) const char* basePath, _In_ SIZE_T pathBufferSize, _Out_writes_to_opt_(pathBufferSize,return) char* pathBuffer)
+_Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirectoryPathUtf8(_In_ SIZE_T pathLength, _In_reads_(pathLength) const char* path, _In_ SIZE_T basePathLength, _In_reads_opt_(basePathLength) _When_(basePathLength != 0, _Pre_notnull_) const char* basePath, _In_ SIZE_T pathBufferSize, _Out_writes_to_opt_(pathBufferSize,return) char* pathBuffer)
 {
 	size_t pathVolumePartLength = FlWin32AbsolutePathVolumeDirectoryPartLengthUtf8(pathLength, path);
 	size_t componentEraseCountFromRelativePath = 0;
@@ -1600,8 +1820,11 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirect
 		}
 	}
 
-	size_t fullyQualifiedLength = pathVolumePartLength;
-	size_t utf16FullyQualifiedLength = FlConvertUtf8ToUtf16(fullyQualifiedLength, path, 0, 0);
+	// A share root without a separator at its end gets one. The UTF-16 length is measured on the part
+	// of the path that is there.
+	BOOL rootSeparatorMissing = FlWin32IsVolumeRootSeparatorMissingUtf8(pathVolumePartLength, path);
+	size_t fullyQualifiedLength = pathVolumePartLength + (rootSeparatorMissing ? 1 : 0);
+	size_t utf16FullyQualifiedLength = FlConvertUtf8ToUtf16(pathVolumePartLength, path, 0, 0) + (rootSeparatorMissing ? 1 : 0);
 	BOOL addExtendedPrefix = FALSE;
 	BOOL removeExtendedPrefix = FALSE;
 	BOOL volumeGuidPath = extendedPrefix && !networkPath && pathVolumePartLength == 49;
@@ -1631,7 +1854,13 @@ _Success_(return != 0 && return <= pathBufferSize) SIZE_T FlWin32GetVolumeDirect
 		return fullyQualifiedLength;
 	}
 
-	for (size_t pathVolumePartCopyEnd = (addExtendedPrefix ? (networkPath ? 6 : 4) : ((removeExtendedPrefix && networkPath) ? 2 : 0)), writeOffset = fullyQualifiedLength, readOffset = pathVolumePartLength - 1; writeOffset != pathVolumePartCopyEnd;)
+	size_t writeOffset = fullyQualifiedLength;
+	if (rootSeparatorMissing)
+	{
+		writeOffset--;
+		pathBuffer[writeOffset] = '\\';
+	}
+	for (size_t pathVolumePartCopyEnd = (addExtendedPrefix ? (networkPath ? 6 : 4) : ((removeExtendedPrefix && networkPath) ? 2 : 0)), readOffset = pathVolumePartLength - 1; writeOffset != pathVolumePartCopyEnd;)
 	{
 		char pathVolumePartCharacter = path[readOffset];
 		readOffset--;

@@ -70,6 +70,12 @@
 		creates in the directory for temporary files under such a name too. The test counts the
 		entries of that directory after the saves, so a temporary file that the function left
 		behind fails the test. The saved files are read back with the system directly.
+
+		The relative path tests create a directory of their own,
+		"FlApplicationDataUt_<process ID>_<name>" in the directory for temporary files, and make it
+		the current directory of the test process with SetCurrentDirectoryW, so that every relative
+		path that they give to the functions resolves inside it. They restore the previous current
+		directory before they remove the directory, also when a check fails.
 */
 
 #include "FlUt.h"
@@ -452,6 +458,13 @@ static void FlApplicationDataUtLocalAppDataNormalized(_Inout_ size_t* testCount,
 static void FlApplicationDataUtLocalAppDataNetworkShare(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FlApplicationDataUtCheckApplicationDataPath(testCount, failCount, L"\\\\server\\share\\", L"\\\\server\\share", "LocalAppDataNetworkShare");
+}
+
+// A UNC share root without a separator at its end is a fully qualified LOCALAPPDATA too, and it gets
+// exactly one separator after the share name.
+static void FlApplicationDataUtLocalAppDataNetworkShareWithoutSeparator(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	FlApplicationDataUtCheckApplicationDataPath(testCount, failCount, L"\\\\server\\share", L"\\\\server\\share", "LocalAppDataNetworkShareWithoutSeparator");
 }
 
 // The extended-length prefix of a short LOCALAPPDATA is removed.
@@ -1529,22 +1542,14 @@ static void FlApplicationDataUtLoadFileNotFound(_Inout_ size_t* testCount, _Inou
 	free(path);
 }
 
-// A path that is not fully qualified is rejected, whatever the current directory holds.
+// A path with a volume root that can not be normalized, because its ".." components lead above the
+// root directory of the volume, is rejected. Relative paths are tested by
+// FlApplicationDataUtLoadFileRelative.
 static void FlApplicationDataUtLoadFileNotFullyQualified(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	WCHAR relativePath[] = L"Content.bin";
-	WCHAR currentDirectoryPath[] = L".\\Content.bin";
-	WCHAR driveRelativePath[] = L"C:Content.bin";
-	WCHAR rootedPath[] = L"\\Content.bin";
 	WCHAR escapingPath[] = L"C:\\..\\Content.bin";
-	WCHAR shareRootPath[] = L"\\\\server\\share";
 
-	FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(relativePath), relativePath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileNotFullyQualified_Relative");
-	FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(currentDirectoryPath), currentDirectoryPath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileNotFullyQualified_CurrentDirectory");
-	FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(driveRelativePath), driveRelativePath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileNotFullyQualified_DriveRelative");
-	FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(rootedPath), rootedPath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileNotFullyQualified_Rooted");
 	FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(escapingPath), escapingPath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileNotFullyQualified_Escaping");
-	FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(shareRootPath), shareRootPath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileNotFullyQualified_ShareWithoutRoot");
 }
 
 // A path that is longer than any path can be, as it is given or with the extended-length prefix
@@ -1900,12 +1905,12 @@ static void FlApplicationDataUtLoadFileUtf8InvalidEncoding(_Inout_ size_t* testC
 	FlApplicationDataUtCheckLoadFileUtf8(testCount, failCount, strlen(invalidBytePath), invalidBytePath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_NO_UNICODE_TRANSLATION), "LoadFileUtf8InvalidEncoding_InvalidByte");
 }
 
-// A failure of FlLoadFileUtf16 is reported as it is: a path that is not fully qualified and a file
+// A failure of FlLoadFileUtf16 is reported as it is: a path that can not be normalized and a file
 // that does not exist.
 static void FlApplicationDataUtLoadFileUtf8Utf16Failure(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	char relativePath[] = "Content.bin";
-	FlApplicationDataUtCheckLoadFileUtf8(testCount, failCount, strlen(relativePath), relativePath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileUtf8Utf16Failure_Relative");
+	char escapingPath[] = "C:\\..\\Content.bin";
+	FlApplicationDataUtCheckLoadFileUtf8(testCount, failCount, strlen(escapingPath), escapingPath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileUtf8Utf16Failure_Escaping");
 
 	WCHAR* path = FlApplicationDataUtAllocatePathBuffer();
 	char* utf8Path = FlApplicationDataUtAllocateUtf8Buffer();
@@ -2595,23 +2600,15 @@ static void FlApplicationDataUtSaveFileMissingDirectory(_Inout_ size_t* testCoun
 	free(path);
 }
 
-// A path that is not fully qualified is rejected, whatever the current directory is.
+// A path with a volume root that can not be normalized, because its ".." components lead above the
+// root directory of the volume, is rejected. Relative paths are tested by
+// FlApplicationDataUtSaveFileRelative.
 static void FlApplicationDataUtSaveFileNotFullyQualified(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	WCHAR relativePath[] = L"FlApplicationDataUtSave.bin";
-	WCHAR currentDirectoryPath[] = L".\\FlApplicationDataUtSave.bin";
-	WCHAR driveRelativePath[] = L"C:FlApplicationDataUtSave.bin";
-	WCHAR rootedPath[] = L"\\FlApplicationDataUtSave.bin";
 	WCHAR escapingPath[] = L"C:\\..\\FlApplicationDataUtSave.bin";
-	WCHAR shareRootPath[] = L"\\\\server\\share";
 	uint8_t data[FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE] = { 0 };
 
-	FL_UT_CHECK(FlApplicationDataUtSaveFile(wcslen(relativePath), relativePath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "SaveFileNotFullyQualified_Relative");
-	FL_UT_CHECK(FlApplicationDataUtSaveFile(wcslen(currentDirectoryPath), currentDirectoryPath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "SaveFileNotFullyQualified_CurrentDirectory");
-	FL_UT_CHECK(FlApplicationDataUtSaveFile(wcslen(driveRelativePath), driveRelativePath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "SaveFileNotFullyQualified_DriveRelative");
-	FL_UT_CHECK(FlApplicationDataUtSaveFile(wcslen(rootedPath), rootedPath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "SaveFileNotFullyQualified_Rooted");
 	FL_UT_CHECK(FlApplicationDataUtSaveFile(wcslen(escapingPath), escapingPath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "SaveFileNotFullyQualified_Escaping");
-	FL_UT_CHECK(FlApplicationDataUtSaveFile(wcslen(shareRootPath), shareRootPath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "SaveFileNotFullyQualified_ShareWithoutRoot");
 }
 
 // A path that names the root directory of a volume has no file name and is rejected.
@@ -2990,14 +2987,14 @@ static void FlApplicationDataUtSaveFileUtf8InvalidEncoding(_Inout_ size_t* testC
 	FL_UT_CHECK(FlApplicationDataUtSaveFileUtf8(strlen(invalidBytePath), invalidBytePath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_NO_UNICODE_TRANSLATION), "SaveFileUtf8InvalidEncoding_InvalidByte");
 }
 
-// A failure of FlSaveFileUtf16 is reported as it is: a path that is not fully qualified, a path
+// A failure of FlSaveFileUtf16 is reported as it is: a path that can not be normalized, a path
 // without a file name and a directory that does not exist.
 static void FlApplicationDataUtSaveFileUtf8Utf16Failure(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	char relativePath[] = "FlApplicationDataUtSave.bin";
+	char escapingPath[] = "C:\\..\\FlApplicationDataUtSave.bin";
 	char volumeRootPath[] = "C:\\";
 	uint8_t data[FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE] = { 0 };
-	FL_UT_CHECK(FlApplicationDataUtSaveFileUtf8(strlen(relativePath), relativePath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "SaveFileUtf8Utf16Failure_Relative");
+	FL_UT_CHECK(FlApplicationDataUtSaveFileUtf8(strlen(escapingPath), escapingPath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "SaveFileUtf8Utf16Failure_Escaping");
 	FL_UT_CHECK(FlApplicationDataUtSaveFileUtf8(strlen(volumeRootPath), volumeRootPath, sizeof(data), data) == HRESULT_FROM_WIN32(ERROR_INVALID_NAME), "SaveFileUtf8Utf16Failure_VolumeRoot");
 
 	WCHAR* path = FlApplicationDataUtAllocatePathBuffer();
@@ -3532,24 +3529,15 @@ static void FlApplicationDataUtCreateDirectoryInvalidNames(_Inout_ size_t* testC
 	free(longName);
 }
 
-// A path that is not fully qualified, or that is in the device namespace, is rejected, whatever the
-// current directory is.
+// A path with a volume root that can not be normalized, because its ".." components lead above the
+// root directory of the volume, or that is in the device namespace, is rejected. Relative paths
+// are tested by FlApplicationDataUtCreateDirectoryRelative.
 static void FlApplicationDataUtCreateDirectoryNotFullyQualified(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	WCHAR relativePath[] = L"FlApplicationDataUtCreate";
-	WCHAR currentDirectoryPath[] = L".\\FlApplicationDataUtCreate";
-	WCHAR driveRelativePath[] = L"C:FlApplicationDataUtCreate";
-	WCHAR rootedPath[] = L"\\FlApplicationDataUtCreate";
 	WCHAR escapingPath[] = L"C:\\..\\FlApplicationDataUtCreate";
-	WCHAR shareRootPath[] = L"\\\\server\\share";
 	WCHAR devicePath[] = L"\\\\.\\C:\\FlApplicationDataUtCreate";
 
-	FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(relativePath), relativePath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryNotFullyQualified_Relative");
-	FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(currentDirectoryPath), currentDirectoryPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryNotFullyQualified_CurrentDirectory");
-	FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(driveRelativePath), driveRelativePath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryNotFullyQualified_DriveRelative");
-	FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(rootedPath), rootedPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryNotFullyQualified_Rooted");
 	FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(escapingPath), escapingPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryNotFullyQualified_Escaping");
-	FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(shareRootPath), shareRootPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryNotFullyQualified_ShareWithoutRoot");
 	FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(devicePath), devicePath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryNotFullyQualified_DeviceNamespace");
 }
 
@@ -3737,12 +3725,12 @@ static void FlApplicationDataUtCreateDirectoryUtf8InvalidEncoding(_Inout_ size_t
 	FL_UT_CHECK(FlApplicationDataUtCreateDirectoryUtf8(strlen(invalidBytePath), invalidBytePath) == HRESULT_FROM_WIN32(ERROR_NO_UNICODE_TRANSLATION), "CreateDirectoryUtf8InvalidEncoding_InvalidByte");
 }
 
-// A result of FlCreateDirectoryUtf16 other than S_OK is reported as it is: a path that is not fully
-// qualified, a directory that exists and a name that can not be used. Nothing is created.
+// A result of FlCreateDirectoryUtf16 other than S_OK is reported as it is: a path that can not be
+// normalized, a directory that exists and a name that can not be used. Nothing is created.
 static void FlApplicationDataUtCreateDirectoryUtf8Utf16Failure(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	char relativePath[] = "FlApplicationDataUtCreate";
-	FL_UT_CHECK(FlApplicationDataUtCreateDirectoryUtf8(strlen(relativePath), relativePath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryUtf8Utf16Failure_Relative");
+	char escapingPath[] = "C:\\..\\FlApplicationDataUtCreate";
+	FL_UT_CHECK(FlApplicationDataUtCreateDirectoryUtf8(strlen(escapingPath), escapingPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "CreateDirectoryUtf8Utf16Failure_Escaping");
 
 	WCHAR* path = FlApplicationDataUtAllocatePathBuffer();
 	char* utf8Path = FlApplicationDataUtAllocateUtf8Buffer();
@@ -4807,24 +4795,15 @@ static void FlApplicationDataUtDeleteDirectoryCreateRoundTrip(_Inout_ size_t* te
 	free(path);
 }
 
-// A path that is not fully qualified, or that is in the device namespace, is rejected, whatever the
-// current directory is.
+// A path with a volume root that can not be normalized, because its ".." components lead above the
+// root directory of the volume, or that is in the device namespace, is rejected. Relative paths
+// are tested by FlApplicationDataUtDeleteDirectoryRelative.
 static void FlApplicationDataUtDeleteDirectoryNotFullyQualified(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	WCHAR relativePath[] = L"FlApplicationDataUtDelete";
-	WCHAR currentDirectoryPath[] = L".\\FlApplicationDataUtDelete";
-	WCHAR driveRelativePath[] = L"C:FlApplicationDataUtDelete";
-	WCHAR rootedPath[] = L"\\FlApplicationDataUtDelete";
 	WCHAR escapingPath[] = L"C:\\..\\FlApplicationDataUtDelete";
-	WCHAR shareRootPath[] = L"\\\\server\\share";
 	WCHAR devicePath[] = L"\\\\.\\C:\\FlApplicationDataUtDelete";
 
-	FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(relativePath), relativePath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryNotFullyQualified_Relative");
-	FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(currentDirectoryPath), currentDirectoryPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryNotFullyQualified_CurrentDirectory");
-	FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(driveRelativePath), driveRelativePath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryNotFullyQualified_DriveRelative");
-	FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(rootedPath), rootedPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryNotFullyQualified_Rooted");
 	FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(escapingPath), escapingPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryNotFullyQualified_Escaping");
-	FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(shareRootPath), shareRootPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryNotFullyQualified_ShareWithoutRoot");
 	FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(devicePath), devicePath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryNotFullyQualified_DeviceNamespace");
 }
 
@@ -5073,13 +5052,13 @@ static void FlApplicationDataUtDeleteDirectoryUtf8InvalidEncoding(_Inout_ size_t
 	free(utf8Path);
 }
 
-// A result of FlDeleteDirectoryUtf16 other than S_OK is reported as it is: a path that is not fully
-// qualified, the root directory of a volume, a file, and a directory that does not exist. Nothing is
-// deleted.
+// A result of FlDeleteDirectoryUtf16 other than S_OK is reported as it is: a path that can not be
+// normalized, the root directory of a volume, a file, and a directory that does not exist. Nothing
+// is deleted.
 static void FlApplicationDataUtDeleteDirectoryUtf8Utf16Failure(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	char relativePath[] = "FlApplicationDataUtDelete";
-	FL_UT_CHECK(FlApplicationDataUtDeleteDirectoryUtf8(strlen(relativePath), relativePath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryUtf8Utf16Failure_Relative");
+	char escapingPath[] = "C:\\..\\FlApplicationDataUtDelete";
+	FL_UT_CHECK(FlApplicationDataUtDeleteDirectoryUtf8(strlen(escapingPath), escapingPath) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "DeleteDirectoryUtf8Utf16Failure_Escaping");
 
 	WCHAR* path = FlApplicationDataUtAllocatePathBuffer();
 	char* utf8Path = FlApplicationDataUtAllocateUtf8Buffer();
@@ -6194,25 +6173,16 @@ static void FlApplicationDataUtListDirectoryNotDisk(_Inout_ size_t* testCount, _
 	free(path);
 }
 
-// A path that is not fully qualified, or that is in the device namespace, is rejected, whatever the
-// current directory is.
+// A path with a volume root that can not be normalized, because its ".." components lead above the
+// root directory of the volume, or that is in the device namespace, is rejected. Relative paths
+// are tested by FlApplicationDataUtListDirectoryRelative.
 static void FlApplicationDataUtListDirectoryNotFullyQualified(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	WCHAR relativePath[] = L"FlApplicationDataUtList";
-	WCHAR currentDirectoryPath[] = L".\\FlApplicationDataUtList";
-	WCHAR driveRelativePath[] = L"C:FlApplicationDataUtList";
-	WCHAR rootedPath[] = L"\\FlApplicationDataUtList";
 	WCHAR escapingPath[] = L"C:\\..\\FlApplicationDataUtList";
-	WCHAR shareRootPath[] = L"\\\\server\\share";
 	WCHAR devicePath[] = L"\\\\.\\C:\\FlApplicationDataUtList";
 	size_t listSize = 0;
 
-	FL_UT_CHECK(FlApplicationDataUtQueryListSize(wcslen(relativePath), relativePath, TRUE, &listSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && listSize == 0, "ListDirectoryNotFullyQualified_Relative");
-	FL_UT_CHECK(FlApplicationDataUtQueryListSize(wcslen(currentDirectoryPath), currentDirectoryPath, TRUE, &listSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && listSize == 0, "ListDirectoryNotFullyQualified_CurrentDirectory");
-	FL_UT_CHECK(FlApplicationDataUtQueryListSize(wcslen(driveRelativePath), driveRelativePath, TRUE, &listSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && listSize == 0, "ListDirectoryNotFullyQualified_DriveRelative");
-	FL_UT_CHECK(FlApplicationDataUtQueryListSize(wcslen(rootedPath), rootedPath, TRUE, &listSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && listSize == 0, "ListDirectoryNotFullyQualified_Rooted");
 	FL_UT_CHECK(FlApplicationDataUtQueryListSize(wcslen(escapingPath), escapingPath, TRUE, &listSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && listSize == 0, "ListDirectoryNotFullyQualified_Escaping");
-	FL_UT_CHECK(FlApplicationDataUtQueryListSize(wcslen(shareRootPath), shareRootPath, TRUE, &listSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && listSize == 0, "ListDirectoryNotFullyQualified_ShareWithoutRoot");
 	FL_UT_CHECK(FlApplicationDataUtQueryListSize(wcslen(devicePath), devicePath, TRUE, &listSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && listSize == 0, "ListDirectoryNotFullyQualified_DeviceNamespace");
 }
 
@@ -7037,13 +7007,13 @@ static void FlApplicationDataUtListDirectoryUtf8InvalidEncoding(_Inout_ size_t* 
 }
 
 // A failure of the listing is reported as FlListDirectoryUtf16 reports it, with the size 0: a path
-// that is not fully qualified, a file, a directory that does not exist, and a recursive list of a
+// that can not be normalized, a file, a directory that does not exist, and a recursive list of a
 // tree with a subdirectory that is open without sharing.
 static void FlApplicationDataUtListDirectoryUtf8Utf16Failure(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
-	char relativePath[] = "FlApplicationDataUtList";
-	size_t relativeListSize = 0;
-	FL_UT_CHECK(FlApplicationDataUtQueryListSizeUtf8(strlen(relativePath), relativePath, TRUE, &relativeListSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && relativeListSize == 0, "ListDirectoryUtf8Utf16Failure_Relative");
+	char escapingPath[] = "C:\\..\\FlApplicationDataUtList";
+	size_t escapingListSize = 0;
+	FL_UT_CHECK(FlApplicationDataUtQueryListSizeUtf8(strlen(escapingPath), escapingPath, TRUE, &escapingListSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && escapingListSize == 0, "ListDirectoryUtf8Utf16Failure_Escaping");
 
 	WCHAR* path = FlApplicationDataUtAllocatePathBuffer();
 	char* utf8Path = FlApplicationDataUtAllocateUtf8Buffer();
@@ -7149,6 +7119,487 @@ static void FlApplicationDataUtListDirectoryUtf8InvalidArguments(_Inout_ size_t*
 	FL_UT_CHECK(FlListDirectoryUtf8(pathLength + 1, path, TRUE, sizeof(listStorage), list, &listSize) == E_INVALIDARG && listSize == 0, "ListDirectoryUtf8Invalid_CountedTerminator");
 }
 
+// ============================================================================
+// Relative paths
+// ============================================================================
+
+// Number of ".." components of the relative path that leads above the root directory of the volume
+// of the current directory, which is more than the depth of any current directory of the tests.
+#define FL_APPLICATION_DATA_UT_ESCAPING_PARENT_COUNT 64
+
+// Length of the relative path of the test of a relative path that becomes too long, which is the
+// longest length that the functions accept for a path as it is given.
+#define FL_APPLICATION_DATA_UT_LONGEST_RELATIVE_PATH_LENGTH (FL_APPLICATION_DATA_UT_PATH_BUFFER_LENGTH - 1)
+
+// The name of the file that the relative path tests of loading a file load.
+static const WCHAR FL_APPLICATION_DATA_UT_RELATIVE_FILE_NAME[] = L"Content.bin";
+
+// A test directory that a relative path test makes the current directory of the process, and the
+// current directory that it replaces.
+typedef struct
+{
+	// The current directory of the process before the test, null-terminated, in a path buffer.
+	WCHAR* previousDirectory;
+
+	// Path buffer that begins with the path of the test directory with the extended-length prefix.
+	// The tests build the paths of the entries of the test directory after it.
+	WCHAR* path;
+
+	// Length of the path of the test directory with the extended-length prefix, or 0 if the test
+	// directory was not created.
+	size_t directoryLength;
+
+	// 1 when the test directory has been made the current directory of the process.
+	int isCurrentDirectory;
+} FlApplicationDataUtCurrentDirectoryTest;
+
+/*
+	Creates the test directory "FlApplicationDataUt_<process ID>_<name>" in the directory for
+	temporary files and makes it the current directory of the process, after saving the current
+	directory in test. The current directory is set through the path without the extended-length
+	prefix, as a program usually sets it. Returns 1 on success.
+	FlApplicationDataUtLeaveCurrentDirectoryTest must be called for test whatever this function
+	returns.
+*/
+static int FlApplicationDataUtEnterCurrentDirectoryTest(const WCHAR* name, FlApplicationDataUtCurrentDirectoryTest* test)
+{
+	test->previousDirectory = FlApplicationDataUtAllocatePathBuffer();
+	test->path = FlApplicationDataUtAllocatePathBuffer();
+	test->directoryLength = 0;
+	test->isCurrentDirectory = 0;
+	if (test->previousDirectory == NULL || test->path == NULL)
+	{
+		return 0;
+	}
+
+	DWORD previousLength = GetCurrentDirectoryW(FL_APPLICATION_DATA_UT_PATH_BUFFER_LENGTH, test->previousDirectory);
+	if (previousLength == 0 || previousLength >= FL_APPLICATION_DATA_UT_PATH_BUFFER_LENGTH)
+	{
+		return 0;
+	}
+
+	test->directoryLength = FlApplicationDataUtCreateSaveDirectory(name, test->path);
+	if (test->directoryLength == 0)
+	{
+		return 0;
+	}
+
+	test->isCurrentDirectory = SetCurrentDirectoryW(test->path + FL_APPLICATION_DATA_UT_EXTENDED_PREFIX_LENGTH) != FALSE;
+	return test->isCurrentDirectory;
+}
+
+/*
+	Restores the current directory that FlApplicationDataUtEnterCurrentDirectoryTest saved, and then
+	removes the test directory with everything in it. The current directory is restored first,
+	because a directory can not be removed while it is the current directory of a process. Frees
+	the buffers of test.
+*/
+static void FlApplicationDataUtLeaveCurrentDirectoryTest(_Inout_ size_t* testCount, _Inout_ size_t* failCount, FlApplicationDataUtCurrentDirectoryTest* test, const char* testName)
+{
+	if (test->isCurrentDirectory)
+	{
+		FL_UT_CHECK(SetCurrentDirectoryW(test->previousDirectory), testName);
+	}
+	if (test->directoryLength != 0)
+	{
+		FL_UT_CHECK(FlApplicationDataUtRemoveTree(test->path, test->directoryLength), testName);
+	}
+	free(test->previousDirectory);
+	free(test->path);
+}
+
+// A relative path is resolved against the current directory: a name, a path in a subdirectory, and
+// paths with "." and ".." components and with "/" as their path separator. A file that is not in
+// the current directory is not found.
+static void FlApplicationDataUtLoadFileRelative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	WCHAR namePath[] = L"Content.bin";
+	WCHAR currentDirectoryPath[] = L".\\Content.bin";
+	WCHAR parentPath[] = L"Sub\\..\\Content.bin";
+	WCHAR alternativeSeparatorPath[] = L"Sub/../Content.bin";
+	WCHAR subdirectoryPath[] = L"Sub\\Inner.bin";
+	WCHAR missingPath[] = L"Missing.bin";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"LoadRelative", &test);
+	FL_UT_CHECK(isEntered, "LoadFileRelative_Enter");
+	if (isEntered)
+	{
+		int isMade = FlApplicationDataUtMakeFile(test.path, test.directoryLength, FL_APPLICATION_DATA_UT_RELATIVE_FILE_NAME, FL_APPLICATION_DATA_UT_FILE_SIZE, 0);
+		size_t subdirectoryLength = isMade ? FlApplicationDataUtMakeDirectory(test.path, test.directoryLength, L"Sub") : 0;
+		isMade = subdirectoryLength != 0 && FlApplicationDataUtMakeFile(test.path, subdirectoryLength, L"Inner.bin", FL_APPLICATION_DATA_UT_FILE_SIZE, 0);
+		FL_UT_CHECK(isMade, "LoadFileRelative_Make");
+		if (isMade)
+		{
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(namePath), namePath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileRelative_Name");
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(currentDirectoryPath), currentDirectoryPath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileRelative_CurrentDirectory");
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(parentPath), parentPath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileRelative_Parent");
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(alternativeSeparatorPath), alternativeSeparatorPath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileRelative_AlternativeSeparator");
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(subdirectoryPath), subdirectoryPath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileRelative_Subdirectory");
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(missingPath), missingPath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), "LoadFileRelative_Missing");
+		}
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "LoadFileRelative_Clean");
+}
+
+/*
+	A path without a volume root that Windows resolves against something else than the current
+	directory is resolved against the current directory like any other relative path, as the
+	implementation notes of FlApplicationData.c document: a rooted path, and a drive relative path,
+	which then names an alternate data stream of a file in the current directory. A share root
+	without a path separator at its end, such as "\\server\share", is a volume root, so it is not
+	tested here, because loading through it would access the network.
+*/
+static void FlApplicationDataUtLoadFileRelativeWindowsDifferences(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	WCHAR rootedPath[] = L"\\Content.bin";
+	WCHAR alternativeRootedPath[] = L"/Content.bin";
+	WCHAR driveRelativePath[] = L"C:Stream";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"LoadRelativeDifferences", &test);
+	FL_UT_CHECK(isEntered, "LoadFileRelativeWindowsDifferences_Enter");
+	if (isEntered)
+	{
+		// The name "C:Stream" creates the alternate data stream "Stream" of the file "C".
+		int isMade = FlApplicationDataUtMakeFile(test.path, test.directoryLength, FL_APPLICATION_DATA_UT_RELATIVE_FILE_NAME, FL_APPLICATION_DATA_UT_FILE_SIZE, 0) &&
+			FlApplicationDataUtMakeFile(test.path, test.directoryLength, L"C:Stream", FL_APPLICATION_DATA_UT_FILE_SIZE, 0);
+		FL_UT_CHECK(isMade, "LoadFileRelativeWindowsDifferences_Make");
+		if (isMade)
+		{
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(rootedPath), rootedPath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileRelativeWindowsDifferences_Rooted");
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(alternativeRootedPath), alternativeRootedPath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileRelativeWindowsDifferences_AlternativeRooted");
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(driveRelativePath), driveRelativePath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileRelativeWindowsDifferences_DriveRelative");
+		}
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "LoadFileRelativeWindowsDifferences_Clean");
+}
+
+// A path with the extended-length prefix "\\?\" or its NT form "\??\" is never relative, also when
+// it has no volume root, so it is rejected instead of being resolved against the current directory,
+// which holds a file of the name that follows the prefix.
+static void FlApplicationDataUtLoadFileRelativeExtendedPrefix(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	WCHAR extendedPrefixPath[] = L"\\\\?\\Content.bin";
+	WCHAR ntPrefixPath[] = L"\\??\\Content.bin";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"LoadRelativePrefix", &test);
+	FL_UT_CHECK(isEntered, "LoadFileRelativeExtendedPrefix_Enter");
+	if (isEntered)
+	{
+		int isMade = FlApplicationDataUtMakeFile(test.path, test.directoryLength, FL_APPLICATION_DATA_UT_RELATIVE_FILE_NAME, FL_APPLICATION_DATA_UT_FILE_SIZE, 0);
+		FL_UT_CHECK(isMade, "LoadFileRelativeExtendedPrefix_Make");
+		if (isMade)
+		{
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(extendedPrefixPath), extendedPrefixPath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileRelativeExtendedPrefix_Win32");
+			FlApplicationDataUtCheckLoadFile(testCount, failCount, wcslen(ntPrefixPath), ntPrefixPath, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileRelativeExtendedPrefix_Nt");
+		}
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "LoadFileRelativeExtendedPrefix_Clean");
+}
+
+// A relative path whose ".." components lead above the root directory of the volume of the current
+// directory can not be normalized and is rejected, whatever the current directory is.
+static void FlApplicationDataUtLoadFileRelativeEscaping(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static const WCHAR parentComponent[] = L"..\\";
+	size_t parentComponentLength = wcslen(parentComponent);
+	size_t fileNameLength = wcslen(FL_APPLICATION_DATA_UT_RELATIVE_FILE_NAME);
+
+	WCHAR* path = FlApplicationDataUtAllocatePathBuffer();
+	FL_UT_CHECK(path != NULL, "LoadFileRelativeEscaping_Allocate");
+	if (path != NULL)
+	{
+		size_t pathLength = 0;
+		for (size_t i = 0; i < FL_APPLICATION_DATA_UT_ESCAPING_PARENT_COUNT; i++)
+		{
+			memcpy(path + pathLength, parentComponent, parentComponentLength * sizeof(WCHAR));
+			pathLength += parentComponentLength;
+		}
+		memcpy(path + pathLength, FL_APPLICATION_DATA_UT_RELATIVE_FILE_NAME, (fileNameLength + 1) * sizeof(WCHAR));
+		pathLength += fileNameLength;
+		FlApplicationDataUtCheckLoadFile(testCount, failCount, pathLength, path, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME), "LoadFileRelativeEscaping");
+	}
+	free(path);
+}
+
+// A relative path of the longest length that is accepted for a path is rejected, because the path
+// that it resolves to, with the current directory in front of it, is longer than any path can be.
+static void FlApplicationDataUtLoadFileRelativeTooLong(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	WCHAR* path = FlApplicationDataUtAllocatePathBuffer();
+	FL_UT_CHECK(path != NULL, "LoadFileRelativeTooLong_Allocate");
+	if (path != NULL)
+	{
+		// Components of FL_APPLICATION_DATA_UT_LONG_COMPONENT_LENGTH letters, each followed by a path
+		// separator, except the last one, which the length cuts short.
+		size_t pathLength = FL_APPLICATION_DATA_UT_LONGEST_RELATIVE_PATH_LENGTH;
+		for (size_t i = 0; i < pathLength; i++)
+		{
+			path[i] = (((i + 1) % (FL_APPLICATION_DATA_UT_LONG_COMPONENT_LENGTH + 1)) == 0) ? L'\\' : L'a';
+		}
+		path[pathLength] = L'\0';
+		FL_UT_CHECK(path[pathLength - 1] != L'\\', "LoadFileRelativeTooLong_Path");
+		FlApplicationDataUtCheckLoadFile(testCount, failCount, pathLength, path, 0, FL_APPLICATION_DATA_UT_SMALL_BUFFER_SIZE, HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE), "LoadFileRelativeTooLong");
+	}
+	free(path);
+}
+
+// A relative UTF-8 path is resolved against the current directory.
+static void FlApplicationDataUtLoadFileUtf8Relative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	char namePath[] = "Content.bin";
+	char parentPath[] = "Sub/../Content.bin";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"LoadUtf8Relative", &test);
+	FL_UT_CHECK(isEntered, "LoadFileUtf8Relative_Enter");
+	if (isEntered)
+	{
+		int isMade = FlApplicationDataUtMakeFile(test.path, test.directoryLength, FL_APPLICATION_DATA_UT_RELATIVE_FILE_NAME, FL_APPLICATION_DATA_UT_FILE_SIZE, 0) &&
+			FlApplicationDataUtMakeDirectory(test.path, test.directoryLength, L"Sub") != 0;
+		FL_UT_CHECK(isMade, "LoadFileUtf8Relative_Make");
+		if (isMade)
+		{
+			FlApplicationDataUtCheckLoadFileUtf8(testCount, failCount, strlen(namePath), namePath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileUtf8Relative_Name");
+			FlApplicationDataUtCheckLoadFileUtf8(testCount, failCount, strlen(parentPath), parentPath, FL_APPLICATION_DATA_UT_FILE_SIZE, FL_APPLICATION_DATA_UT_FILE_SIZE, S_OK, "LoadFileUtf8Relative_Parent");
+		}
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "LoadFileUtf8Relative_Clean");
+}
+
+// A file is saved through a relative path into the current directory and into a subdirectory of
+// it, and no temporary file is left behind in either.
+static void FlApplicationDataUtSaveFileRelative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	WCHAR namePath[] = L"Saved.bin";
+	WCHAR subdirectoryPath[] = L".\\Sub\\..\\Sub/Inner.bin";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"SaveRelative", &test);
+	FL_UT_CHECK(isEntered, "SaveFileRelative_Enter");
+	if (isEntered)
+	{
+		uint8_t* content = FlApplicationDataUtAllocateContent(FL_APPLICATION_DATA_UT_FILE_SIZE);
+		size_t subdirectoryLength = FlApplicationDataUtMakeDirectory(test.path, test.directoryLength, L"Sub");
+		FL_UT_CHECK(content != NULL && subdirectoryLength != 0, "SaveFileRelative_Make");
+		if (content != NULL && subdirectoryLength != 0)
+		{
+			// The path of the subdirectory is in the path buffer of the test until a path in the test
+			// directory replaces it, so the subdirectory is checked first.
+			FL_UT_CHECK(FlApplicationDataUtSaveFile(wcslen(subdirectoryPath), subdirectoryPath, FL_APPLICATION_DATA_UT_FILE_SIZE, content) == S_OK, "SaveFileRelative_Subdirectory");
+			FL_UT_CHECK(FlApplicationDataUtHasTestContent(test.path, subdirectoryLength, L"Inner.bin", FL_APPLICATION_DATA_UT_FILE_SIZE), "SaveFileRelative_SubdirectoryContent");
+			FL_UT_CHECK(FlApplicationDataUtHasEntryCount(test.path, subdirectoryLength, 1), "SaveFileRelative_SubdirectoryOneEntry");
+
+			FL_UT_CHECK(FlApplicationDataUtSaveFile(wcslen(namePath), namePath, FL_APPLICATION_DATA_UT_FILE_SIZE, content) == S_OK, "SaveFileRelative_Name");
+			FL_UT_CHECK(FlApplicationDataUtHasTestContent(test.path, test.directoryLength, L"Saved.bin", FL_APPLICATION_DATA_UT_FILE_SIZE), "SaveFileRelative_NameContent");
+			FL_UT_CHECK(FlApplicationDataUtHasEntryCount(test.path, test.directoryLength, 2), "SaveFileRelative_TwoEntries");
+		}
+		free(content);
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "SaveFileRelative_Clean");
+}
+
+// A file is saved through a relative UTF-8 path into the current directory.
+static void FlApplicationDataUtSaveFileUtf8Relative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	char namePath[] = "Saved.bin";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"SaveUtf8Relative", &test);
+	FL_UT_CHECK(isEntered, "SaveFileUtf8Relative_Enter");
+	if (isEntered)
+	{
+		uint8_t* content = FlApplicationDataUtAllocateContent(FL_APPLICATION_DATA_UT_FILE_SIZE);
+		FL_UT_CHECK(content != NULL, "SaveFileUtf8Relative_Allocate");
+		if (content != NULL)
+		{
+			FL_UT_CHECK(FlApplicationDataUtSaveFileUtf8(strlen(namePath), namePath, FL_APPLICATION_DATA_UT_FILE_SIZE, content) == S_OK, "SaveFileUtf8Relative");
+			FL_UT_CHECK(FlApplicationDataUtHasTestContent(test.path, test.directoryLength, L"Saved.bin", FL_APPLICATION_DATA_UT_FILE_SIZE), "SaveFileUtf8Relative_Content");
+			FL_UT_CHECK(FlApplicationDataUtHasEntryCount(test.path, test.directoryLength, 1), "SaveFileUtf8Relative_OneEntry");
+		}
+		free(content);
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "SaveFileUtf8Relative_Clean");
+}
+
+// Directories are created through a relative path in the current directory, and nothing with a
+// random name is left. A directory that exists, including the current directory itself, ".", is
+// not created again.
+static void FlApplicationDataUtCreateDirectoryRelative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	WCHAR nestedPath[] = L"A\\B";
+	WCHAR currentDirectoryPath[] = L".";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"CreateRelative", &test);
+	FL_UT_CHECK(isEntered, "CreateDirectoryRelative_Enter");
+	if (isEntered)
+	{
+		FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(nestedPath), nestedPath) == S_OK, "CreateDirectoryRelative");
+		size_t firstLength = FlApplicationDataUtAppendPathComponent(test.path, test.directoryLength, L"A");
+		size_t secondLength = (firstLength != 0) ? FlApplicationDataUtAppendPathComponent(test.path, firstLength, L"B") : 0;
+		FL_UT_CHECK(secondLength != 0 && FlApplicationDataUtIsDirectory(test.path, secondLength), "CreateDirectoryRelative_IsDirectory");
+		FL_UT_CHECK(FlApplicationDataUtHasEntryCount(test.path, test.directoryLength, 1), "CreateDirectoryRelative_OneEntry");
+		FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(nestedPath), nestedPath) == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS), "CreateDirectoryRelative_AlreadyExists");
+		FL_UT_CHECK(FlApplicationDataUtCreateDirectory(wcslen(currentDirectoryPath), currentDirectoryPath) == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS), "CreateDirectoryRelative_CurrentDirectory");
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "CreateDirectoryRelative_Clean");
+}
+
+// Directories are created through a relative UTF-8 path in the current directory.
+static void FlApplicationDataUtCreateDirectoryUtf8Relative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	char nestedPath[] = "A/B";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"CreateUtf8Relative", &test);
+	FL_UT_CHECK(isEntered, "CreateDirectoryUtf8Relative_Enter");
+	if (isEntered)
+	{
+		FL_UT_CHECK(FlApplicationDataUtCreateDirectoryUtf8(strlen(nestedPath), nestedPath) == S_OK, "CreateDirectoryUtf8Relative");
+		size_t firstLength = FlApplicationDataUtAppendPathComponent(test.path, test.directoryLength, L"A");
+		size_t secondLength = (firstLength != 0) ? FlApplicationDataUtAppendPathComponent(test.path, firstLength, L"B") : 0;
+		FL_UT_CHECK(secondLength != 0 && FlApplicationDataUtIsDirectory(test.path, secondLength), "CreateDirectoryUtf8Relative_IsDirectory");
+		FL_UT_CHECK(FlApplicationDataUtHasEntryCount(test.path, test.directoryLength, 1), "CreateDirectoryUtf8Relative_OneEntry");
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "CreateDirectoryUtf8Relative_Clean");
+}
+
+// A directory is deleted with everything that it contains through a relative path. The current
+// directory itself, ".", is not deleted, because the process has it open without delete sharing,
+// and its content is left as it was.
+static void FlApplicationDataUtDeleteDirectoryRelative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	WCHAR namePath[] = L"A";
+	WCHAR currentDirectoryPath[] = L".";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"DeleteRelative", &test);
+	FL_UT_CHECK(isEntered, "DeleteDirectoryRelative_Enter");
+	if (isEntered)
+	{
+		size_t firstLength = FlApplicationDataUtMakeDirectory(test.path, test.directoryLength, L"A");
+		int isMade = firstLength != 0 && FlApplicationDataUtMakeFile(test.path, firstLength, L"Inner.bin", FL_APPLICATION_DATA_UT_FILE_SIZE, 0) &&
+			FlApplicationDataUtMakeFile(test.path, test.directoryLength, L"Kept.bin", FL_APPLICATION_DATA_UT_FILE_SIZE, 0);
+		FL_UT_CHECK(isMade, "DeleteDirectoryRelative_Make");
+		if (isMade)
+		{
+			FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(namePath), namePath) == S_OK, "DeleteDirectoryRelative");
+			FL_UT_CHECK(FlApplicationDataUtAppendPathComponent(test.path, test.directoryLength, L"A") == firstLength && !FlApplicationDataUtPathExists(test.path, firstLength), "DeleteDirectoryRelative_Gone");
+			FL_UT_CHECK(FlApplicationDataUtDeleteDirectory(wcslen(currentDirectoryPath), currentDirectoryPath) == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION), "DeleteDirectoryRelative_CurrentDirectory");
+			FL_UT_CHECK(FlApplicationDataUtIsDirectory(test.path, test.directoryLength), "DeleteDirectoryRelative_CurrentDirectoryKept");
+			FL_UT_CHECK(FlApplicationDataUtHasTestContent(test.path, test.directoryLength, L"Kept.bin", FL_APPLICATION_DATA_UT_FILE_SIZE), "DeleteDirectoryRelative_ContentKept");
+			FL_UT_CHECK(FlApplicationDataUtHasEntryCount(test.path, test.directoryLength, 1), "DeleteDirectoryRelative_OneEntry");
+		}
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "DeleteDirectoryRelative_Clean");
+}
+
+// A directory is deleted with everything that it contains through a relative UTF-8 path.
+static void FlApplicationDataUtDeleteDirectoryUtf8Relative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	char namePath[] = "A";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"DeleteUtf8Relative", &test);
+	FL_UT_CHECK(isEntered, "DeleteDirectoryUtf8Relative_Enter");
+	if (isEntered)
+	{
+		size_t firstLength = FlApplicationDataUtMakeDirectory(test.path, test.directoryLength, L"A");
+		int isMade = firstLength != 0 && FlApplicationDataUtMakeFile(test.path, firstLength, L"Inner.bin", FL_APPLICATION_DATA_UT_FILE_SIZE, 0);
+		FL_UT_CHECK(isMade, "DeleteDirectoryUtf8Relative_Make");
+		if (isMade)
+		{
+			FL_UT_CHECK(FlApplicationDataUtDeleteDirectoryUtf8(strlen(namePath), namePath) == S_OK, "DeleteDirectoryUtf8Relative");
+			FL_UT_CHECK(!FlApplicationDataUtPathExists(test.path, firstLength), "DeleteDirectoryUtf8Relative_Gone");
+			FL_UT_CHECK(FlApplicationDataUtHasEntryCount(test.path, test.directoryLength, 0), "DeleteDirectoryUtf8Relative_Empty");
+		}
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "DeleteDirectoryUtf8Relative_Clean");
+}
+
+// The entries of the tree that the relative list tests list, relative to the directory "Target"
+// and relative to the current directory, which holds "Target".
+static const FlApplicationDataUtExpectedEntry FL_APPLICATION_DATA_UT_RELATIVE_TARGET_ENTRIES[] =
+{
+	{ L"File.bin", FALSE },
+	{ L"Sub", TRUE },
+	{ L"Sub\\Inner.bin", FALSE }
+};
+static const FlApplicationDataUtExpectedEntry FL_APPLICATION_DATA_UT_RELATIVE_CURRENT_DIRECTORY_ENTRIES[] =
+{
+	{ L"Target", TRUE },
+	{ L"Target\\File.bin", FALSE },
+	{ L"Target\\Sub", TRUE },
+	{ L"Target\\Sub\\Inner.bin", FALSE }
+};
+
+// Creates the directory "Target" with the file "File.bin" and the directory "Sub", which holds the
+// file "Inner.bin", in the test directory of test. Returns the length of the path of "Target" with
+// the extended-length prefix, which the path buffer of test begins with, or 0 on failure.
+static size_t FlApplicationDataUtMakeRelativeListTree(FlApplicationDataUtCurrentDirectoryTest* test)
+{
+	size_t targetLength = FlApplicationDataUtMakeDirectory(test->path, test->directoryLength, L"Target");
+	int isMade = targetLength != 0 && FlApplicationDataUtMakeFile(test->path, targetLength, L"File.bin", FL_APPLICATION_DATA_UT_FILE_SIZE, 0);
+	size_t subdirectoryLength = isMade ? FlApplicationDataUtMakeDirectory(test->path, targetLength, L"Sub") : 0;
+	isMade = subdirectoryLength != 0 && FlApplicationDataUtMakeFile(test->path, subdirectoryLength, L"Inner.bin", FL_APPLICATION_DATA_UT_FILE_SIZE, 0);
+	return isMade ? targetLength : 0;
+}
+
+// A directory is listed through a relative path, and the paths of its entries are fully qualified
+// with the extended-length prefix: those of the directory "Target" through "Target", and those of
+// the current directory through ".".
+static void FlApplicationDataUtListDirectoryRelative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	WCHAR targetPath[] = L"Target";
+	WCHAR currentDirectoryPath[] = L".";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"ListRelative", &test);
+	FL_UT_CHECK(isEntered, "ListDirectoryRelative_Enter");
+	if (isEntered)
+	{
+		size_t targetLength = FlApplicationDataUtMakeRelativeListTree(&test);
+		FL_UT_CHECK(targetLength != 0, "ListDirectoryRelative_Make");
+		if (targetLength != 0)
+		{
+			FL_UT_CHECK(FlApplicationDataUtIsListAsExpected(wcslen(targetPath), targetPath, TRUE, test.path, targetLength, FL_APPLICATION_DATA_UT_RELATIVE_TARGET_ENTRIES, sizeof(FL_APPLICATION_DATA_UT_RELATIVE_TARGET_ENTRIES) / sizeof(FL_APPLICATION_DATA_UT_RELATIVE_TARGET_ENTRIES[0])), "ListDirectoryRelative");
+			FL_UT_CHECK(FlApplicationDataUtIsListAsExpected(wcslen(currentDirectoryPath), currentDirectoryPath, TRUE, test.path, test.directoryLength, FL_APPLICATION_DATA_UT_RELATIVE_CURRENT_DIRECTORY_ENTRIES, sizeof(FL_APPLICATION_DATA_UT_RELATIVE_CURRENT_DIRECTORY_ENTRIES) / sizeof(FL_APPLICATION_DATA_UT_RELATIVE_CURRENT_DIRECTORY_ENTRIES[0])), "ListDirectoryRelative_CurrentDirectory");
+		}
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "ListDirectoryRelative_Clean");
+}
+
+// A directory is listed through a relative UTF-8 path, and the list is the UTF-8 form of the list
+// that FlListDirectoryUtf16 writes for the fully qualified path of the directory. A path with the
+// extended-length prefix but without a volume root, for which the current directory is read before
+// the path is converted to UTF-16, is still not resolved against it and is rejected.
+static void FlApplicationDataUtListDirectoryUtf8Relative(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	char targetPath[] = "Target";
+	char currentDirectoryPath[] = ".";
+	char extendedPrefixPath[] = "\\\\?\\Target";
+
+	FlApplicationDataUtCurrentDirectoryTest test;
+	int isEntered = FlApplicationDataUtEnterCurrentDirectoryTest(L"ListUtf8Relative", &test);
+	FL_UT_CHECK(isEntered, "ListDirectoryUtf8Relative_Enter");
+	if (isEntered)
+	{
+		size_t targetLength = FlApplicationDataUtMakeRelativeListTree(&test);
+		FL_UT_CHECK(targetLength != 0, "ListDirectoryUtf8Relative_Make");
+		if (targetLength != 0)
+		{
+			FL_UT_CHECK(FlApplicationDataUtIsUtf8ListAsExpected(strlen(targetPath), targetPath, test.path, targetLength, TRUE, FL_APPLICATION_DATA_UT_RELATIVE_TARGET_ENTRIES, sizeof(FL_APPLICATION_DATA_UT_RELATIVE_TARGET_ENTRIES) / sizeof(FL_APPLICATION_DATA_UT_RELATIVE_TARGET_ENTRIES[0]), NULL), "ListDirectoryUtf8Relative");
+			FL_UT_CHECK(FlApplicationDataUtIsUtf8ListAsExpected(strlen(currentDirectoryPath), currentDirectoryPath, test.path, test.directoryLength, TRUE, FL_APPLICATION_DATA_UT_RELATIVE_CURRENT_DIRECTORY_ENTRIES, sizeof(FL_APPLICATION_DATA_UT_RELATIVE_CURRENT_DIRECTORY_ENTRIES) / sizeof(FL_APPLICATION_DATA_UT_RELATIVE_CURRENT_DIRECTORY_ENTRIES[0]), NULL), "ListDirectoryUtf8Relative_CurrentDirectory");
+			size_t extendedPrefixListSize = 0;
+			FL_UT_CHECK(FlApplicationDataUtQueryListSizeUtf8(strlen(extendedPrefixPath), extendedPrefixPath, TRUE, &extendedPrefixListSize) == HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME) && extendedPrefixListSize == 0, "ListDirectoryUtf8Relative_ExtendedPrefix");
+		}
+	}
+	FlApplicationDataUtLeaveCurrentDirectoryTest(testCount, failCount, &test, "ListDirectoryUtf8Relative_Clean");
+}
+
 void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 {
 	FL_UT_RUN_CASE(FlApplicationDataUtProgramDirectoryMatchesExecutable);
@@ -7161,6 +7612,7 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtLocalAppDataVolumeRoot);
 	FL_UT_RUN_CASE(FlApplicationDataUtLocalAppDataNormalized);
 	FL_UT_RUN_CASE(FlApplicationDataUtLocalAppDataNetworkShare);
+	FL_UT_RUN_CASE(FlApplicationDataUtLocalAppDataNetworkShareWithoutSeparator);
 	FL_UT_RUN_CASE(FlApplicationDataUtLocalAppDataExtendedPrefixRemoved);
 	FL_UT_RUN_CASE(FlApplicationDataUtLocalAppDataLongPath);
 	FL_UT_RUN_CASE(FlApplicationDataUtLocalAppDataTooLong);
@@ -7199,6 +7651,11 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileLongPath);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileNotFound);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileNotFullyQualified);
+	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileRelative);
+	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileRelativeWindowsDifferences);
+	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileRelativeExtendedPrefix);
+	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileRelativeEscaping);
+	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileRelativeTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFilePathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileDirectory);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileSharing);
@@ -7211,6 +7668,7 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileUtf8ReplacementCharacter);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileUtf8InvalidEncoding);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileUtf8Utf16Failure);
+	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileUtf8Relative);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileUtf8PathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtLoadFileUtf8InvalidArguments);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileNew);
@@ -7224,6 +7682,7 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFilePathLengthBoundary);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileMissingDirectory);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileNotFullyQualified);
+	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileRelative);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileNoFileName);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFilePathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileTargetIsDirectory);
@@ -7236,6 +7695,7 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileUtf8ReplacementCharacter);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileUtf8InvalidEncoding);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileUtf8Utf16Failure);
+	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileUtf8Relative);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileUtf8PathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtSaveFileUtf8InvalidArguments);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectorySingle);
@@ -7248,12 +7708,14 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryCreateLimit);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryInvalidNames);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryNotFullyQualified);
+	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryRelative);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryPathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryInvalidArguments);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryUtf8Content);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryUtf8ReplacementCharacter);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryUtf8InvalidEncoding);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryUtf8Utf16Failure);
+	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryUtf8Relative);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryUtf8PathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtCreateDirectoryUtf8InvalidArguments);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryEmpty);
@@ -7274,12 +7736,14 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryNotDisk);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryCreateRoundTrip);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryNotFullyQualified);
+	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryRelative);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryPathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryInvalidArguments);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryUtf8Content);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryUtf8ReplacementCharacter);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryUtf8InvalidEncoding);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryUtf8Utf16Failure);
+	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryUtf8Relative);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryUtf8PathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryUtf8InvalidArguments);
 	FL_UT_RUN_CASE(FlApplicationDataUtDeleteDirectoryOutsideTestDirectory);
@@ -7299,6 +7763,7 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryNotDirectory);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryNotDisk);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryNotFullyQualified);
+	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryRelative);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryPathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryInvalidArguments);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryUtf8Empty);
@@ -7312,6 +7777,7 @@ void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryUtf8ReplacementCharacter);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryUtf8InvalidEncoding);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryUtf8Utf16Failure);
+	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryUtf8Relative);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryUtf8PathTooLong);
 	FL_UT_RUN_CASE(FlApplicationDataUtListDirectoryUtf8InvalidArguments);
 }
