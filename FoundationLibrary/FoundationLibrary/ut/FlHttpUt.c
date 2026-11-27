@@ -5909,23 +5909,23 @@ static void FlHttpUtHeaderNullParameters(_Inout_ size_t* testCount, _Inout_ size
 // duration can not hold the HRESULT itself, because HRESULT_FROM_WIN32 is a function and not a constant
 // expression on some targets, so the table holds this value, which FlHttpUtGetExpectedResult turns into
 // the HRESULT.
-typedef enum FL_HTTP_UT_EXPECTED_RESULT
+typedef enum FlHttpUtExpectedResult
 {
 	FL_HTTP_UT_EXPECT_SUCCESS = 0,
 	FL_HTTP_UT_EXPECT_MORE_DATA = 1,
 	FL_HTTP_UT_EXPECT_INVALID_DATA = 2
-} FL_HTTP_UT_EXPECTED_RESULT;
+} FlHttpUtExpectedResult;
 
 // A message, the result a function must return for it, and the name of the check made with it.
 typedef struct
 {
 	const char* text;
-	FL_HTTP_UT_EXPECTED_RESULT expectedResult;
+	FlHttpUtExpectedResult expectedResult;
 	const char* testName;
 } FlHttpUtTextResultExpectation;
 
 // Returns the HRESULT of an expected result of a table entry.
-static HRESULT FlHttpUtGetExpectedResult(_In_ FL_HTTP_UT_EXPECTED_RESULT expectedResult)
+static HRESULT FlHttpUtGetExpectedResult(_In_ FlHttpUtExpectedResult expectedResult)
 {
 	switch (expectedResult)
 	{
@@ -6538,7 +6538,7 @@ typedef struct
 {
 	size_t fieldCount;
 	FlHttpUtHandMadeField fields[FL_HTTP_UT_HAND_MADE_FIELD_COUNT];
-	FL_HTTP_BODY_TYPE expectedType;
+	FlHttpBodyType expectedType;
 	uint64_t expectedContentLength;
 	const char* testName;
 } FlHttpUtHandMadeRequest;
@@ -6643,7 +6643,7 @@ static FlHttpParsedRequest* FlHttpUtWriteHandMadeParsedRequest(_In_ size_t field
 	and that it does not change any of the parsedRequestSize bytes of the parsed request. The content
 	length is set to a poison value before the call, so a call that fails to write it is noticed.
 */
-static void FlHttpUtExpectBodyType(_Inout_ size_t* testCount, _Inout_ size_t* failCount, _In_ size_t parsedRequestSize, _In_reads_bytes_(parsedRequestSize) const FlHttpParsedRequest* parsedRequest, _In_ FL_HTTP_BODY_TYPE expectedType, _In_ uint64_t expectedContentLength, _In_z_ const char* testName)
+static void FlHttpUtExpectBodyType(_Inout_ size_t* testCount, _Inout_ size_t* failCount, _In_ size_t parsedRequestSize, _In_reads_bytes_(parsedRequestSize) const FlHttpParsedRequest* parsedRequest, _In_ FlHttpBodyType expectedType, _In_ uint64_t expectedContentLength, _In_z_ const char* testName)
 {
 	uint8_t* copy = (uint8_t*)malloc(parsedRequestSize);
 	if (copy != NULL)
@@ -6652,7 +6652,7 @@ static void FlHttpUtExpectBodyType(_Inout_ size_t* testCount, _Inout_ size_t* fa
 	}
 
 	size_t contentLength = FL_HTTP_UT_POISON_SIZE;
-	FL_HTTP_BODY_TYPE bodyType = FlHttpGetRequestBodyType(parsedRequest, &contentLength);
+	FlHttpBodyType bodyType = FlHttpGetRequestBodyType(parsedRequest, &contentLength);
 	int isUnchanged = copy != NULL && memcmp(copy, parsedRequest, parsedRequestSize) == 0;
 	free(copy);
 
@@ -6686,7 +6686,7 @@ static int FlHttpUtIsBodyTypeConsistent(_In_ size_t requestDataSize, _In_reads_b
 	}
 
 	size_t contentLength = FL_HTTP_UT_POISON_SIZE;
-	FL_HTTP_BODY_TYPE bodyType = FlHttpGetRequestBodyType(parsedRequestBuffer, &contentLength);
+	FlHttpBodyType bodyType = FlHttpGetRequestBodyType(parsedRequestBuffer, &contentLength);
 	size_t requestSize = FL_HTTP_UT_POISON_SIZE;
 	if (bodyType == FL_HTTP_BODY_TYPE_NONE)
 	{
@@ -6761,7 +6761,7 @@ static HRESULT FlHttpUtFrameWithPipeline(_In_ size_t requestDataSize, _In_reads_
 
 	// 2. The type of the message body.
 	size_t contentLength = 0;
-	FL_HTTP_BODY_TYPE bodyType = FlHttpGetRequestBodyType(parsedRequestBuffer, &contentLength);
+	FlHttpBodyType bodyType = FlHttpGetRequestBodyType(parsedRequestBuffer, &contentLength);
 	if (bodyType == FL_HTTP_BODY_TYPE_NONE)
 	{
 		*requestSize = headerSize;
@@ -6887,7 +6887,7 @@ static HRESULT FlHttpUtFrameWithPipelineByteByByte(_In_ size_t requestDataSize, 
 
 	// 2. The type of the message body.
 	size_t contentLength = 0;
-	FL_HTTP_BODY_TYPE bodyType = FlHttpGetRequestBodyType(parsedRequestBuffer, &contentLength);
+	FlHttpBodyType bodyType = FlHttpGetRequestBodyType(parsedRequestBuffer, &contentLength);
 	size_t offset = headerSize;
 	if (bodyType == FL_HTTP_BODY_TYPE_NONE)
 	{
@@ -7119,7 +7119,7 @@ static void FlHttpUtSeekNullParameters(_Inout_ size_t* testCount, _Inout_ size_t
 typedef struct
 {
 	const char* requestText;
-	FL_HTTP_BODY_TYPE expectedType;
+	FlHttpBodyType expectedType;
 	uint64_t expectedContentLength;
 	const char* testName;
 } FlHttpUtBodyTypeExpectation;
@@ -7397,7 +7397,7 @@ static void FlHttpUtBodyTypeNullParameters(_Inout_ size_t* testCount, _Inout_ si
 	FL_UT_CHECK(result == FL_HTTP_UT_RESULT_SUCCESS, "FlHttpUtBodyTypeNullParameters_Setup");
 
 	size_t contentLength = FL_HTTP_UT_POISON_SIZE;
-	FL_HTTP_BODY_TYPE bodyType = FlHttpGetRequestBodyType(NULL, &contentLength);
+	FlHttpBodyType bodyType = FlHttpGetRequestBodyType(NULL, &contentLength);
 	FL_UT_CHECK(bodyType == FL_HTTP_BODY_TYPE_UNKNOWN && contentLength == 0, "FlHttpUtBodyTypeNullParameters_ParsedRequest");
 
 	bodyType = FlHttpGetRequestBodyType(parsedRequest, NULL);

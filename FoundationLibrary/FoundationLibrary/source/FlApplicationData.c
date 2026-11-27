@@ -402,7 +402,7 @@ static _Ret_maybenull_ const FlVersionResourceDirectoryEntry* FlVersionResourceG
 // ------------------------------------------------------------------------------------------------
 
 // Language ranks, best first. See the implementation notes at the beginning of this file.
-typedef enum FL_VERSION_RESOURCE_LANGUAGE_RANK
+typedef enum FlVersionResourceLanguageRank
 {
 	// 0x0000.
 	FL_VERSION_RESOURCE_LANGUAGE_RANK_NEUTRAL_NEUTRAL = 0,
@@ -421,7 +421,7 @@ typedef enum FL_VERSION_RESOURCE_LANGUAGE_RANK
 
 	// Anything else.
 	FL_VERSION_RESOURCE_LANGUAGE_RANK_OTHER = 5
-} FL_VERSION_RESOURCE_LANGUAGE_RANK;
+} FlVersionResourceLanguageRank;
 
 // Largest value of a numeric language ID, which is a WORD.
 #define FL_VERSION_RESOURCE_MAX_LANGUAGE_ID 0xFFFF
@@ -455,7 +455,7 @@ typedef struct FlVersionResourceCandidate
 	is the one named VS_VERSION_INFO, and for a StringTable it is the table named by the first
 	Translation entry. A lower key is better.
 */
-static uint32_t FlVersionResourceSelectionKey(_In_ FL_VERSION_RESOURCE_LANGUAGE_RANK rank, _In_ int isPreferred)
+static uint32_t FlVersionResourceSelectionKey(_In_ FlVersionResourceLanguageRank rank, _In_ int isPreferred)
 {
 	assert(rank >= FL_VERSION_RESOURCE_LANGUAGE_RANK_NEUTRAL_NEUTRAL && rank <= FL_VERSION_RESOURCE_LANGUAGE_RANK_OTHER);
 	return ((uint32_t)rank * FL_VERSION_RESOURCE_SELECTION_KEYS_PER_RANK) + (isPreferred ? FL_VERSION_RESOURCE_SELECTION_KEY_PREFERRED : FL_VERSION_RESOURCE_SELECTION_KEY_NOT_PREFERRED);
@@ -465,7 +465,7 @@ static uint32_t FlVersionResourceSelectionKey(_In_ FL_VERSION_RESOURCE_LANGUAGE_
 	Returns the rank of a language, which is the name of a language level resource directory entry
 	or the language of a StringTable.
 */
-static FL_VERSION_RESOURCE_LANGUAGE_RANK FlVersionResourceLanguageRank(_In_ uint32_t language)
+static FlVersionResourceLanguageRank FlGetVersionResourceLanguageRank(_In_ uint32_t language)
 {
 	// An entry named by a string, which has IMAGE_RESOURCE_NAME_IS_STRING set, or an ID that does
 	// not fit in a LANGID is not a language ID in the format 0xXXXX.
@@ -568,7 +568,7 @@ static void FlVersionResourceScanVersionType(_In_ const FlVersionResourceImage* 
 					uint32_t languageEntryOffsetToData = languageEntries[languageIndex].offsetToData;
 					if ((languageEntryOffsetToData & IMAGE_RESOURCE_DATA_IS_DIRECTORY) == 0)
 					{
-						FL_VERSION_RESOURCE_LANGUAGE_RANK languageRank = FlVersionResourceLanguageRank(languageEntries[languageIndex].name);
+						FlVersionResourceLanguageRank languageRank = FlGetVersionResourceLanguageRank(languageEntries[languageIndex].name);
 						FlVersionResourceConsiderDataEntry(image, resourceTree, languageEntryOffsetToData, FlVersionResourceSelectionKey(languageRank, isVersionInfoName), bestCandidate);
 					}
 				}
@@ -1009,7 +1009,7 @@ static uint32_t FlVersionResourceStringTableSelectionKey(_In_ const uint8_t* ver
 	// Unicode tables are ranked by their language exactly like RT_VERSION data.
 	if (translation.codePage == FL_VERSION_RESOURCE_CODE_PAGE_UNICODE)
 	{
-		return FlVersionResourceSelectionKey(FlVersionResourceLanguageRank(translation.language), isFirstTranslation);
+		return FlVersionResourceSelectionKey(FlGetVersionResourceLanguageRank(translation.language), isFirstTranslation);
 	}
 	return FlVersionResourceSelectionKey(FL_VERSION_RESOURCE_LANGUAGE_RANK_OTHER, isFirstTranslation);
 }

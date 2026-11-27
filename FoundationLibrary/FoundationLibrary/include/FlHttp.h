@@ -772,7 +772,7 @@ HRESULT FlHttpParseRequestHeader(
 
 // Type of the message body of a request, which tells how the message body is read. It is reported by
 // FlHttpGetRequestBodyType.
-typedef enum FL_HTTP_BODY_TYPE
+typedef enum FlHttpBodyType
 {
 	// The framing of the message body can not be determined from the parsed request. The connection
 	// can not be read further and should be closed.
@@ -786,9 +786,9 @@ typedef enum FL_HTTP_BODY_TYPE
 
 	// The message body is a chunked message body.
 	FL_HTTP_BODY_TYPE_CHUNKED = 3
-} FL_HTTP_BODY_TYPE;
+} FlHttpBodyType;
 
-FL_HTTP_BODY_TYPE FlHttpGetRequestBodyType(_In_ const FlHttpParsedRequest* parsedRequest, _Out_ size_t* contentLength);
+FlHttpBodyType FlHttpGetRequestBodyType(_In_ const FlHttpParsedRequest* parsedRequest, _Out_ size_t* contentLength);
 /*
 	Function:
 		FlHttpGetRequestBodyType

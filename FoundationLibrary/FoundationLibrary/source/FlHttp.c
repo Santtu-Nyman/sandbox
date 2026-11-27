@@ -194,7 +194,7 @@ static const char FL_HTTP_INTERNAL_VERSION_PREFIX[] = "HTTP/1.";
 #define FL_HTTP_INTERNAL_PARSING_STATE_HEADER_COMPLETE 7
 
 // Result of scanning one line of the message from the input buffer.
-typedef enum FL_HTTP_INTERNAL_LINE_STATUS
+typedef enum FlHttpInternalLineStatus
 {
 	// The line and its terminator are present in the buffer.
 	FL_HTTP_INTERNAL_LINE_STATUS_COMPLETE = 0,
@@ -204,7 +204,7 @@ typedef enum FL_HTTP_INTERNAL_LINE_STATUS
 
 	// The line can not be part of a valid request.
 	FL_HTTP_INTERNAL_LINE_STATUS_INVALID = 2
-} FL_HTTP_INTERNAL_LINE_STATUS;
+} FlHttpInternalLineStatus;
 
 // Characters that are token characters without being letters or digits, as defined by the tchar
 // rule of RFC 9110. The terminating null character is not part of the set.
@@ -341,7 +341,7 @@ static int FlHttpInternalIsEqualIgnoringAsciiCase(_In_ size_t textSize, _In_read
 	is before its terminator has been received. A carriage return as the last byte of the buffer is
 	not yet known to be part of a terminator, so it is reported as incomplete.
 */
-static FL_HTTP_INTERNAL_LINE_STATUS FlHttpInternalScanLine(_In_ size_t dataSize, _In_reads_bytes_(dataSize) const uint8_t* data, _In_ size_t lineOffset, _In_ size_t maximumLineSize, _Out_ size_t* lineSize, _Out_ size_t* nextLineOffset)
+static FlHttpInternalLineStatus FlHttpInternalScanLine(_In_ size_t dataSize, _In_reads_bytes_(dataSize) const uint8_t* data, _In_ size_t lineOffset, _In_ size_t maximumLineSize, _Out_ size_t* lineSize, _Out_ size_t* nextLineOffset)
 {
 	assert(lineOffset <= dataSize);
 	assert(maximumLineSize <= FL_HTTP_MAX_HEADER_SECTION_SIZE);
@@ -835,7 +835,7 @@ static int FlHttpInternalFinishFieldValue(_Inout_ FlHttpParsingContinuationConte
 	complete. A line whose content is longer than maximumLineSize is rejected as soon as that is
 	known.
 */
-static FL_HTTP_INTERNAL_LINE_STATUS FlHttpInternalScanChunkSizeLine(_In_ size_t dataSize, _In_reads_bytes_(dataSize) const uint8_t* data, _In_ size_t lineOffset, _In_ size_t maximumLineSize, _Out_ size_t* lineSize, _Out_ size_t* nextLineOffset)
+static FlHttpInternalLineStatus FlHttpInternalScanChunkSizeLine(_In_ size_t dataSize, _In_reads_bytes_(dataSize) const uint8_t* data, _In_ size_t lineOffset, _In_ size_t maximumLineSize, _Out_ size_t* lineSize, _Out_ size_t* nextLineOffset)
 {
 	assert(lineOffset <= dataSize);
 	*lineSize = 0;
@@ -1033,7 +1033,7 @@ static int FlHttpInternalParseChunkSizeLine(_In_ size_t lineSize, _In_reads_byte
 	is ambiguous, because a recipient that looks for the next line terminator instead reads a different
 	chunk length. The terminator is complete when both of its bytes have been received.
 */
-static FL_HTTP_INTERNAL_LINE_STATUS FlHttpInternalScanChunkDataTerminator(_In_ size_t dataSize, _In_reads_bytes_(dataSize) const uint8_t* data, _In_ size_t terminatorOffset)
+static FlHttpInternalLineStatus FlHttpInternalScanChunkDataTerminator(_In_ size_t dataSize, _In_reads_bytes_(dataSize) const uint8_t* data, _In_ size_t terminatorOffset)
 {
 	assert(terminatorOffset <= dataSize);
 	size_t availableSize = dataSize - terminatorOffset;
@@ -1074,7 +1074,7 @@ static HRESULT FlHttpInternalContinueParsing(_In_ size_t dataSize, _In_reads_byt
 	{
 		size_t lineSize = 0;
 		size_t nextLineOffset = 0;
-		FL_HTTP_INTERNAL_LINE_STATUS lineStatus = FL_HTTP_INTERNAL_LINE_STATUS_INVALID;
+		FlHttpInternalLineStatus lineStatus = FL_HTTP_INTERNAL_LINE_STATUS_INVALID;
 
 		switch (context->parsingState)
 		{
@@ -2133,7 +2133,7 @@ static int FlHttpInternalParseContentLengthValue(_In_ size_t valueLength, _In_re
 	return 1;
 }
 
-FL_HTTP_BODY_TYPE FlHttpGetRequestBodyType(_In_ const FlHttpParsedRequest* parsedRequest, _Out_ size_t* contentLength)
+FlHttpBodyType FlHttpGetRequestBodyType(_In_ const FlHttpParsedRequest* parsedRequest, _Out_ size_t* contentLength)
 {
 	assert(contentLength != NULL);
 	if (contentLength == NULL)
@@ -2437,7 +2437,7 @@ HRESULT FlHttpParseRequestChunk(
 	size_t validatedSize = parsingContinuationContext->parsedSize;
 	size_t receivedContentSize = 0;
 	size_t lineEndOffset = 0;
-	FL_HTTP_INTERNAL_LINE_STATUS lineStatus = FlHttpInternalScanChunkSizeLine(requestDataSize, data, validatedSize, FL_HTTP_MAX_FIELD_LINE_SIZE - validatedSize, &receivedContentSize, &lineEndOffset);
+	FlHttpInternalLineStatus lineStatus = FlHttpInternalScanChunkSizeLine(requestDataSize, data, validatedSize, FL_HTTP_MAX_FIELD_LINE_SIZE - validatedSize, &receivedContentSize, &lineEndOffset);
 	if (lineStatus == FL_HTTP_INTERNAL_LINE_STATUS_INVALID)
 	{
 		return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
@@ -2520,7 +2520,7 @@ HRESULT FlHttpSeekToNextRequestChunk(
 
 	// Anything other than a carriage return and a line feed after the data of a chunk is ambiguous, as
 	// FlHttpInternalScanChunkDataTerminator describes.
-	FL_HTTP_INTERNAL_LINE_STATUS terminatorStatus = FlHttpInternalScanChunkDataTerminator(requestDataSize, (const uint8_t*)requestData, 0);
+	FlHttpInternalLineStatus terminatorStatus = FlHttpInternalScanChunkDataTerminator(requestDataSize, (const uint8_t*)requestData, 0);
 	if (terminatorStatus == FL_HTTP_INTERNAL_LINE_STATUS_INVALID)
 	{
 		return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);

@@ -21,8 +21,8 @@ Coding Conventions:
  - Never use thread-local storage.
  - Use Allman style braces.
  - The body of an if, else, switch, for, while or do statement shall always be enclosed in braces, even when it is a single statement. The only exception is an if statement that directly follows an else ("else if").
- - Use screaming snake case ("SCREAMING_SNAKE_CASE") for naming macros, enum types and enum values.
- - Use Pascal case with an initial uppercase letter ("PascalCase") when naming functions, structure types, union types, typedefs and function pointer types.
+ - Use screaming snake case ("SCREAMING_SNAKE_CASE") for naming macros and enum values.
+ - Use Pascal case with an initial uppercase letter ("PascalCase") when naming functions, structure types, union types, enum types, typedefs and function pointer types.
  - Use camel case with an initial lowercase letter ("camelCase") when naming variables, structure members and function parameters.
  - Use uppercase letters for hexadecimal digits.
  - Use meaningful and descriptive names for functions, variables and macros.
