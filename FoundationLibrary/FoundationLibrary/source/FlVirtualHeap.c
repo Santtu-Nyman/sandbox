@@ -34,14 +34,22 @@
 				Heap descriptor.  Not treated as a block.
 
 			[sizeof(FLVirtualHeap) .. regionReservedSize - EPILOGUE_SIZE - 1]
-				User blocks.  Each block begins with an 8-byte header word:
-					bits [63..4]  block size (multiple of 16)
+				User blocks.  Each block begins with an 8-byte header slot
+				that holds a size_t header word:
+					bits [N-1..4] block size (multiple of 16), where N is the
+					              bit width of size_t
 					bit  [2]      RED (red-black tree color; free blocks only)
 					bit  [1]      PREV_ALLOCATED (previous block is allocated)
 					bit  [0]      ALLOCATED
-				Free blocks also have an 8-byte footer at block+size-8 that
-				mirrors the header, and carry an FLVirtualHeapNode in the
-				first 32 bytes of their payload (block+8).
+				Free blocks also have an 8-byte footer slot at block+size-8
+				whose word mirrors the header, and carry an FLVirtualHeapNode
+				in the first 32 bytes of their payload (block+8).
+
+				On 64-bit targets the word fills its slot.  On 32-bit targets
+				the word is 4 bytes and fills the first half of the slot; the
+				second half is never read or written.  The slot sizes, and with
+				them every block address, offset and size, are the same on
+				every target.
 
 				The footer never carries the RED bit.  Recoloring a node is a
 				read-modify-write of the header word alone; the footer is only
@@ -54,8 +62,10 @@
 				coalescing past the end of the region.
 
 		Block addresses are always == 8 (mod 16) because sizeof(FLVirtualHeap)
-		== 40 == 8 (mod 16) and the heap base is page-aligned (>=16 bytes).
-		Therefore every payload pointer (block+8) is 16-byte aligned.
+		== FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE == 40 == 8 (mod 16) and the heap base
+		is page-aligned (>=16 bytes).  Therefore every payload pointer (block+8)
+		is 16-byte aligned.  On 32-bit targets FLVirtualHeap is padded to 40
+		bytes to keep this true.
 
 		The epilogue occupies the last 8 bytes of the region (just a header
 		word).  This places it at regionEnd - 8 == 8 (mod 16), consistent with
@@ -135,9 +145,23 @@
 #define FL_VIRTUAL_HEAP_NODE_RED            1
 #define FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE      ((size_t)48)
 #define FL_VIRTUAL_HEAP_EPILOGUE_SIZE       ((size_t)8)
-#define FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE     sizeof(FLVirtualHeap)
 #define FL_VIRTUAL_HEAP_MIN_REGION_SIZE     (FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE + FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE + FL_VIRTUAL_HEAP_EPILOGUE_SIZE)
 #define FL_VIRTUAL_HEAP_HEADER_SIZE         ((size_t)8)
+
+// Fails compilation when condition is zero. name must be unique in this file.
+#define FL_VIRTUAL_HEAP_STATIC_ASSERT(condition, name) typedef char name[(condition) ? 1 : -1]
+
+// The block layout must be the same on every target (see the implementation
+// notes at the top of this file).
+FL_VIRTUAL_HEAP_STATIC_ASSERT(sizeof(FLVirtualHeap) == FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE, FlVirtualHeapDescriptorSizeCheck);
+FL_VIRTUAL_HEAP_STATIC_ASSERT(FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE % FL_VIRTUAL_HEAP_ALIGNMENT == FL_VIRTUAL_HEAP_HEADER_SIZE, FlVirtualHeapDescriptorAlignmentCheck);
+FL_VIRTUAL_HEAP_STATIC_ASSERT(FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE == 48, FlVirtualHeapMinBlockSizeCheck);
+FL_VIRTUAL_HEAP_STATIC_ASSERT(FL_VIRTUAL_HEAP_EPILOGUE_SIZE == 8, FlVirtualHeapEpilogueSizeCheck);
+// A header or footer word is a size_t stored in an 8-byte slot.
+FL_VIRTUAL_HEAP_STATIC_ASSERT(sizeof(size_t) <= FL_VIRTUAL_HEAP_HEADER_SIZE, FlVirtualHeapHeaderWordSizeCheck);
+// A minimum size block holds a header, a node and a footer, and the footer
+// slot is as large as the header slot.
+FL_VIRTUAL_HEAP_STATIC_ASSERT(FL_VIRTUAL_HEAP_HEADER_SIZE + sizeof(FLVirtualHeapNode) + FL_VIRTUAL_HEAP_HEADER_SIZE <= FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE, FlVirtualHeapNodeSizeCheck);
 
 // Largest requested size whose block size can be computed without overflow:
 // the size plus the header, rounded up to FL_VIRTUAL_HEAP_ALIGNMENT.
@@ -1024,12 +1048,8 @@ static size_t FlVirtualHeapInternalCalculateHeuristicMaximumHeapSize(
 
 HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size, _In_ size_t permanentCommitSize)
 {
-	assert(FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE == 40);
-	assert((FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE & 0xF) == 0x8);
-	assert(FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE == 48);
-	assert(FL_VIRTUAL_HEAP_EPILOGUE_SIZE == 8);
-	assert(sizeof(FLVirtualHeapNode) == 32);
-
+	// The block layout constants are checked at compile time; see the static
+	// assertions after their definitions.
 	*heap = NULL;
 
 	size_t allocationGranularity;

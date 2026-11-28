@@ -34,16 +34,35 @@ extern "C" {
 #define WIN32_LEAN_AND_MEAN
 #include "FlRandom.h"
 #include "FlSha256.h"
-#include "FlSha256Hmac.h"
+#include "FlAes256.h"
 #include "FlWin32FilePath.h"
 #include <winsock2.h>
 #include <iphlpapi.h>
+#include <assert.h>
 #include <limits.h>
 #include <stdint.h>
 #include <string.h>
 EXTERN_C IMAGE_DOS_HEADER __ImageBase;
 
-#define FL_RANDOM_INTERNAL_BLOCK_SIZE FL_SHA256_DIGEST_SIZE
+#if defined(__clang__) || defined(_MSC_VER)
+// WaitOnAddress and WakeByAddressSingle are exported through Synchronization.lib.
+#pragma comment(lib, "Synchronization.lib")
+#endif
+
+#define FL_RANDOM_STATIC_ASSERT(condition, name) typedef char name[(condition) ? 1 : -1]
+
+// Number of AES blocks generated with one stream key before the key is replaced. This is the range of the 32-bit block counter.
+#define FL_RANDOM_INTERNAL_BLOCKS_PER_KEY ((uint64_t)1 << 32)
+
+// Counter block layout: bytes [0, 8) nonce, bytes [8, 12) zero, bytes [12, 16) big-endian 32-bit block counter.
+#define FL_RANDOM_INTERNAL_NONCE_SIZE 8
+#define FL_RANDOM_INTERNAL_COUNTER_OFFSET 12
+#define FL_RANDOM_INTERNAL_BITS_PER_BYTE 8
+
+FL_RANDOM_STATIC_ASSERT(FL_AES256_BLOCK_SIZE == 16, FlRandomAesBlockSizeCheck);
+FL_RANDOM_STATIC_ASSERT(FL_AES256_KEY_SIZE == FL_SHA256_DIGEST_SIZE, FlRandomSeedSizeCheck);
+FL_RANDOM_STATIC_ASSERT(FL_RANDOM_INTERNAL_COUNTER_OFFSET + sizeof(uint32_t) == FL_AES256_BLOCK_SIZE, FlRandomCounterOffsetCheck);
+FL_RANDOM_STATIC_ASSERT(FL_RANDOM_INTERNAL_NONCE_SIZE == sizeof(uint64_t), FlRandomNonceSizeCheck);
 
 typedef struct
 {
@@ -607,58 +626,134 @@ __declspec(noinline) static void FlRandomInternalGenerateRandomSeed(uint64_t* no
 	FlSha256FinishHash(&sha256Context, randomSeed);
 }
 
-volatile uint64_t randomInternalRngNonce;
-#ifdef _WIN64
-volatile uint64_t randomInternalRngAtomicCounter;
-#else
-volatile uint32_t randomInternalRngAtomicCounter;
-#endif // _WIN64
-volatile uint64_t randomInternalRngState[4];
+// Generator state. The mutex state is 0 when unlocked, 1 when locked and 2 when locked with possible waiters.
+// All other state is only accessed while the mutex is held.
+// A remaining block count of zero means that a new stream key must be generated, which is also the initial state.
+static volatile LONG randomInternalMutexState;
+static uint64_t randomInternalRngNonce;
+static uint64_t randomInternalRngRemainingBlockCount;
+static uint8_t randomInternalRngRoundKey[FL_AES256_ROUND_KEY_SIZE];
 
-static void FlRandomInternalGenerateRandomBlock(void* buffer)
+static void FlRandomInternalMutexLock(void)
 {
-	// Note that there are races in this function, but all the results of these races are valid.
-
-	uint64_t nonce = randomInternalRngNonce;
-	if (!nonce)
+	// Fast path: 0 -> 1, one atomic operation and no API call.
+	LONG state = InterlockedCompareExchange(&randomInternalMutexState, 1, 0);
+	if (state == 0)
 	{
-		uint64_t randomSeed[4];
-		FlRandomInternalGenerateRandomSeed(&nonce, &randomSeed);
-		randomInternalRngState[0] = randomSeed[0];
-		randomInternalRngState[1] = randomSeed[1];
-		randomInternalRngState[2] = randomSeed[2];
-		randomInternalRngState[3] = randomSeed[3];
-		randomInternalRngNonce = nonce;
+		return;
 	}
-#ifdef _WIN64
-	uint64_t counter = (uint64_t)InterlockedIncrement64((LONG64 volatile*)&randomInternalRngAtomicCounter);
-#else
-	uint64_t counter = (uint64_t)InterlockedIncrement((LONG volatile*)&randomInternalRngAtomicCounter);
-#endif // _WIN64
+	// Slow path: set the state to 2 so the unlocker knows to wake a waiter.
+	if (state != 2)
+	{
+		state = InterlockedExchange(&randomInternalMutexState, 2);
+	}
+	while (state != 0)
+	{
+		LONG contendedState = 2;
+		// Sleeps only while the state is still 2. A failed or spurious wake is harmless, because the loop re-checks the state.
+		(void)WaitOnAddress(&randomInternalMutexState, &contendedState, sizeof(LONG), INFINITE);
+		state = InterlockedExchange(&randomInternalMutexState, 2);
+	}
+}
 
-	uint64_t nonceAndCounter[2] = { nonce, counter };
-	FlSha256HmacContext hmacContext;
-	FlSha256HmacCreateHmac(&hmacContext, sizeof(randomInternalRngState), (const void*)&randomInternalRngState[0]);
-	FlSha256HmacHashData(&hmacContext, sizeof(nonceAndCounter), &nonceAndCounter[0]);
-	FlSha256Hmac256FinishHmac(&hmacContext, buffer);
+static void FlRandomInternalMutexUnlock(void)
+{
+	// 1 -> 0: no waiters and no API call. 2 -> 0: wake one waiting thread.
+	if (InterlockedExchange(&randomInternalMutexState, 0) == 2)
+	{
+		WakeByAddressSingle((PVOID)&randomInternalMutexState);
+	}
+}
+
+static void FlRandomInternalSetBlockCounter(_In_ uint32_t blockCounter, _Inout_updates_bytes_all_(FL_AES256_BLOCK_SIZE) uint8_t* counterBlock)
+{
+	counterBlock[FL_RANDOM_INTERNAL_COUNTER_OFFSET + 0] = (uint8_t)(blockCounter >> 24);
+	counterBlock[FL_RANDOM_INTERNAL_COUNTER_OFFSET + 1] = (uint8_t)(blockCounter >> 16);
+	counterBlock[FL_RANDOM_INTERNAL_COUNTER_OFFSET + 2] = (uint8_t)(blockCounter >> 8);
+	counterBlock[FL_RANDOM_INTERNAL_COUNTER_OFFSET + 3] = (uint8_t)blockCounter;
+}
+
+static void FlRandomInternalGenerateKeyStream(_In_reads_bytes_(FL_AES256_ROUND_KEY_SIZE) const void* roundKey, _In_ uint64_t nonce, _In_ uint32_t firstBlockCounter, _In_ size_t size, _Out_writes_bytes_all_(size) void* buffer)
+{
+	// Writes the AES-256 CTR key stream for the counter blocks firstBlockCounter, firstBlockCounter + 1, ... into the buffer.
+	// The caller must have reserved every block counter value used here, so that all of them fit in 32 bits.
+	// The unused tail of a partial last block is discarded.
+
+	size_t fullBlocksSize = size & ~((size_t)FL_AES256_BLOCK_SIZE - 1);
+	size_t partialBlockSize = size - fullBlocksSize;
+	assert(((uint64_t)firstBlockCounter + (uint64_t)(fullBlocksSize / FL_AES256_BLOCK_SIZE) + (uint64_t)(partialBlockSize != 0)) <= FL_RANDOM_INTERNAL_BLOCKS_PER_KEY);
+
+	uint8_t* output = (uint8_t*)buffer;
+	uint8_t counterBlock[FL_AES256_BLOCK_SIZE];
+	for (int i = 0; i < FL_RANDOM_INTERNAL_NONCE_SIZE; i++)
+	{
+		counterBlock[i] = (uint8_t)(nonce >> (i * FL_RANDOM_INTERNAL_BITS_PER_BYTE));
+	}
+	for (int i = FL_RANDOM_INTERNAL_NONCE_SIZE; i < FL_RANDOM_INTERNAL_COUNTER_OFFSET; i++)
+	{
+		counterBlock[i] = 0;
+	}
+
+	uint32_t blockCounter = firstBlockCounter;
+	for (size_t offset = 0; offset < fullBlocksSize; offset += FL_AES256_BLOCK_SIZE)
+	{
+		FlRandomInternalSetBlockCounter(blockCounter, &counterBlock[0]);
+		FlAes256Encrypt(roundKey, &counterBlock[0], output + offset);
+		blockCounter++;
+	}
+
+	if (partialBlockSize)
+	{
+		uint8_t keyStreamBlock[FL_AES256_BLOCK_SIZE];
+		FlRandomInternalSetBlockCounter(blockCounter, &counterBlock[0]);
+		FlAes256Encrypt(roundKey, &counterBlock[0], &keyStreamBlock[0]);
+		memcpy(output + fullBlocksSize, &keyStreamBlock[0], partialBlockSize);
+		SecureZeroMemory(&keyStreamBlock[0], sizeof(keyStreamBlock));
+	}
 }
 
 void FlGenerateRandomData(_In_ size_t size, _Out_writes_bytes_all_(size) void* buffer)
 {
-	size_t sizeRemainder = size & ((size_t)FL_RANDOM_INTERNAL_BLOCK_SIZE - 1);
-	size &= ~((size_t)FL_RANDOM_INTERNAL_BLOCK_SIZE - 1);
-	size_t i = 0;
-	while (i < size)
+	uint8_t* output = (uint8_t*)buffer;
+	uint64_t requiredBlockCount = (uint64_t)(size / FL_AES256_BLOCK_SIZE) + (uint64_t)((size % FL_AES256_BLOCK_SIZE) != 0);
+	uint8_t roundKey[FL_AES256_ROUND_KEY_SIZE];
+
+	while (size)
 	{
-		FlRandomInternalGenerateRandomBlock((void*)((uintptr_t)buffer + i));
-		i += FL_RANDOM_INTERNAL_BLOCK_SIZE;
+		// Reserve a range of block counter values from the current stream key while holding the lock,
+		// so that no key stream block is ever given out twice. The key stream itself is generated outside the lock.
+		FlRandomInternalMutexLock();
+
+		if (!randomInternalRngRemainingBlockCount)
+		{
+			uint64_t seedNonce = 0;
+			uint8_t seed[FL_SHA256_DIGEST_SIZE];
+			FlRandomInternalGenerateRandomSeed(&seedNonce, &seed[0]);
+			FlAes256KeyExpansion(&seed[0], &randomInternalRngRoundKey[0]);
+			SecureZeroMemory(&seed[0], sizeof(seed));
+			randomInternalRngNonce = seedNonce;
+			randomInternalRngRemainingBlockCount = FL_RANDOM_INTERNAL_BLOCKS_PER_KEY;
+		}
+
+		uint64_t reservedBlockCount = (requiredBlockCount < randomInternalRngRemainingBlockCount) ? requiredBlockCount : randomInternalRngRemainingBlockCount;
+		uint32_t firstBlockCounter = (uint32_t)(FL_RANDOM_INTERNAL_BLOCKS_PER_KEY - randomInternalRngRemainingBlockCount);
+		randomInternalRngRemainingBlockCount -= reservedBlockCount;
+		uint64_t streamNonce = randomInternalRngNonce;
+		memcpy(&roundKey[0], &randomInternalRngRoundKey[0], sizeof(roundKey));
+
+		FlRandomInternalMutexUnlock();
+
+		assert(reservedBlockCount != 0);
+		// When the whole remaining request fits into the reserved blocks, the last block may be partial.
+		// Otherwise the reserved blocks are all full blocks and the size in bytes is less than the remaining size.
+		size_t chunkSize = (reservedBlockCount == requiredBlockCount) ? size : (size_t)(reservedBlockCount * FL_AES256_BLOCK_SIZE);
+		FlRandomInternalGenerateKeyStream(&roundKey[0], streamNonce, firstBlockCounter, chunkSize, output);
+		output += chunkSize;
+		size -= chunkSize;
+		requiredBlockCount -= reservedBlockCount;
 	}
-	if (sizeRemainder)
-	{
-		uint8_t remainderBlock[FL_RANDOM_INTERNAL_BLOCK_SIZE];
-		FlRandomInternalGenerateRandomBlock(&remainderBlock);
-		memcpy((void*)((uintptr_t)buffer + i), &remainderBlock, sizeRemainder);
-	}
+
+	SecureZeroMemory(&roundKey[0], sizeof(roundKey));
 }
 
 #ifdef __cplusplus

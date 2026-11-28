@@ -75,6 +75,8 @@ void FlVirtualHeapUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlHttpUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlFloatStringUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlIpAddressUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlUrlUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 #ifdef FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT
 // The double precision functions of FlFloatString and their tests exist only when
 // FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT is defined, as ut/build_ut.bat does.
@@ -127,6 +129,8 @@ int main(void)
 	FL_UT_RUN_CATEGORY("HTTP",               FlHttpUtRun,             &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("ApplicationData",    FlApplicationDataUtRun,  &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("FloatString",        FlFloatStringUtRun,      &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("IpAddress",          FlIpAddressUtRun,        &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("URL",                FlUrlUtRun,              &testCount, &failCount);
 #ifdef FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT
 	FL_UT_RUN_CATEGORY("DoubleString",       FlDoubleStringUtRun,     &testCount, &failCount);
 #endif // FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT

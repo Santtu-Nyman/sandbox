@@ -8,6 +8,14 @@
 			Added the permanent commit size parameter to FlVirtualHeapCreate.
 		version 0.11.0 2026-11-26
 			Added FlVirtualHeapAlignedAllocate and FlVirtualHeapAlignedReAllocate.
+		version 0.11.1 2026-11-27
+			Fixed the heap on 32-bit x86 targets. FLVirtualHeap was 20 bytes there
+			instead of 40, so blocks started at 4 instead of 8 modulo 16 and
+			payloads were not 16-byte aligned; Debug builds failed an assertion in
+			FlVirtualHeapCreate and Release builds corrupted the heap. FLVirtualHeap
+			is now padded to FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE (40) bytes on 32-bit
+			targets, so the block layout is the same on every target. The layout
+			requirements are now checked at compile time.
 
 	License:
 
@@ -56,6 +64,10 @@ extern "C" {
 // Rounds N up to the nearest multiple of P, where P must be a power of 2.
 #define FL_VIRTUAL_HEAP_ROUND_UP_TO_POWER_OF_2(N, P) (((N) + ((P) - 1)) & ~((P) - 1))
 
+// Size in bytes of FLVirtualHeap on every supported target. The first block of
+// a heap starts this many bytes after the heap base address.
+#define FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE ((size_t)40)
+
 // Node of the red-black tree of free blocks. The node lives in the first 32
 // bytes of a free block's payload, so its address is always blockAddress + 8.
 //
@@ -65,10 +77,11 @@ extern "C" {
 // the augmentation code anyway, so reading a node's color and its own block
 // size costs a single load.
 //
-// The structure must stay exactly 32 bytes: FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE is
-// 8 (header) + sizeof(FLVirtualHeapNode) + 8 (footer), and every block must be
-// large enough to hold a node so that any allocated block can be freed without
-// reallocating.
+// The structure must not grow beyond 32 bytes: FL_VIRTUAL_HEAP_MIN_BLOCK_SIZE
+// is 8 (header) + 32 (node) + 8 (footer), and every block must be large enough
+// to hold a node so that any allocated block can be freed without
+// reallocating. The node is 32 bytes on 64-bit targets and 16 bytes on 32-bit
+// targets, where the rest of the 32 bytes is left unused.
 typedef struct FLVirtualHeapNode
 {
 	struct FLVirtualHeapNode* left;
@@ -88,8 +101,11 @@ typedef struct FLVirtualHeapNode
 //     regionPermanentCommitSize <= regionCommittedSize <= regionReservedSize
 // always holds.
 //
-// The structure must stay exactly 40 bytes: block addresses are derived from
-// its size and must be equal to 8 modulo FL_VIRTUAL_HEAP_ALIGNMENT.
+// The structure must stay exactly FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE (40) bytes
+// on every target: block addresses are derived from its size and must be equal
+// to 8 modulo FL_VIRTUAL_HEAP_ALIGNMENT. The five fields take 40 bytes on
+// 64-bit targets but only 20 bytes on 32-bit targets, where padding fills the
+// rest. The padding is never read or written.
 typedef struct FLVirtualHeap
 {
 	FLVirtualHeapNode* treeRoot;
@@ -97,6 +113,10 @@ typedef struct FLVirtualHeap
 	size_t regionCommittedSize;
 	size_t allocationGranularity;
 	size_t regionPermanentCommitSize;
+#if defined(_M_IX86) || defined(__i386__)
+	// Fills the space the pointer and the four size_t fields above leave free.
+	uint8_t padding[FL_VIRTUAL_HEAP_DESCRIPTOR_SIZE - sizeof(FLVirtualHeapNode*) - 4 * sizeof(size_t)];
+#endif
 } FLVirtualHeap;
 
 HRESULT FlVirtualHeapCreate(_Out_ FLVirtualHeap** heap, _In_ size_t size, _In_ size_t permanentCommitSize);

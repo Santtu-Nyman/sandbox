@@ -48,13 +48,29 @@
 		  - Shannon entropy:    Per-byte entropy over 1,048,576 bytes must lie in
 		                        [7.95, 8.001] bits.  E[H] ~= 8.0 bits, sigma ~= 0.0064;
 		                        P(false failure) ~= 3.4e-15.
+
+		Behavioral tests of the AES-256 CTR key stream generator:
+
+		  - Sizes stay in bounds: Every size from 0 to 64 bytes writes exactly
+		                        size bytes and never touches the bytes after them.
+		  - No repeated blocks: 16-byte outputs of consecutive calls, interleaved
+		                        with odd-sized calls, must all be distinct, and a
+		                        call must not repeat the output of the call before.
+		                        P(false failure) < 2^-40.
+		  - Multithreaded:      16-byte blocks generated concurrently by several
+		                        threads must all be distinct. This detects races in
+		                        reserving key stream blocks.
+		                        P(false failure) ~= 24576^2 / 2^129 ~= 9e-31.
 */
 
+#define WIN32_LEAN_AND_MEAN
 #include "FlUt.h"
 #include "../include/FlRandom.h"
+#include <Windows.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Chi-squared test constants.
@@ -401,6 +417,184 @@ static void FlRandomUtRandom32BitNumberDelta(_Inout_ size_t* testCount, _Inout_ 
 		"FlRandomUtRandom32BitNumberDelta");
 }
 
+// Size of one AES block of key stream.
+#define FL_RANDOM_UT_BLOCK_SIZE 16
+
+// Bounds test constants.
+#define FL_RANDOM_UT_BOUNDS_MAX_SIZE   64
+#define FL_RANDOM_UT_BOUNDS_GUARD_SIZE 32
+#define FL_RANDOM_UT_BOUNDS_GUARD_BYTE 0xA5
+
+// Repeated block test constants.
+#define FL_RANDOM_UT_REPEAT_BLOCK_COUNT    4096
+#define FL_RANDOM_UT_REPEAT_SHORT_ODD_SIZE 7
+#define FL_RANDOM_UT_REPEAT_LONG_ODD_SIZE  23
+
+// Multithreaded test constants. The calls of each thread alternate between one and two blocks.
+#define FL_RANDOM_UT_THREAD_COUNT        8
+#define FL_RANDOM_UT_THREAD_CALL_COUNT   2048
+#define FL_RANDOM_UT_THREAD_BLOCK_COUNT  ((FL_RANDOM_UT_THREAD_CALL_COUNT / 2) * 3)
+#define FL_RANDOM_UT_TOTAL_THREAD_BLOCK_COUNT (FL_RANDOM_UT_THREAD_COUNT * FL_RANDOM_UT_THREAD_BLOCK_COUNT)
+
+static int FlRandomUtCompareBlocks(_In_reads_bytes_(FL_RANDOM_UT_BLOCK_SIZE) const void* left, _In_reads_bytes_(FL_RANDOM_UT_BLOCK_SIZE) const void* right)
+{
+	return memcmp(left, right, FL_RANDOM_UT_BLOCK_SIZE);
+}
+
+// Sorts the blocks and returns 1 if no two of them are equal, otherwise 0.
+static int FlRandomUtAreBlocksDistinct(_In_ size_t blockCount, _Inout_updates_(blockCount) uint8_t (*blocks)[FL_RANDOM_UT_BLOCK_SIZE])
+{
+	qsort(blocks, blockCount, FL_RANDOM_UT_BLOCK_SIZE, FlRandomUtCompareBlocks);
+	for (size_t i = 1; i < blockCount; i++)
+	{
+		if (!memcmp(blocks[i - 1], blocks[i], FL_RANDOM_UT_BLOCK_SIZE))
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+// Every size from 0 to FL_RANDOM_UT_BOUNDS_MAX_SIZE bytes, covering all partial block sizes,
+// must write exactly size bytes and leave the guard bytes after them untouched.
+// Outputs of at least one full block must not be left equal to the guard pattern.
+// P(16 random bytes all equal the guard byte) = (1/256)^16 ~= 3.7e-39.
+static void FlRandomUtSizesStayInBounds(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	uint8_t bytes[FL_RANDOM_UT_BOUNDS_MAX_SIZE + FL_RANDOM_UT_BOUNDS_GUARD_SIZE];
+	int guardIntact = 1;
+	int outputWritten = 1;
+	for (size_t size = 0; size <= FL_RANDOM_UT_BOUNDS_MAX_SIZE; size++)
+	{
+		memset(bytes, FL_RANDOM_UT_BOUNDS_GUARD_BYTE, sizeof bytes);
+		FlGenerateRandomData(size, bytes);
+
+		for (size_t i = size; i < size + FL_RANDOM_UT_BOUNDS_GUARD_SIZE; i++)
+		{
+			if (bytes[i] != FL_RANDOM_UT_BOUNDS_GUARD_BYTE)
+			{
+				guardIntact = 0;
+			}
+		}
+
+		if (size >= FL_RANDOM_UT_BLOCK_SIZE)
+		{
+			int allGuard = 1;
+			for (size_t i = 0; i < size; i++)
+			{
+				if (bytes[i] != FL_RANDOM_UT_BOUNDS_GUARD_BYTE)
+				{
+					allGuard = 0;
+					break;
+				}
+			}
+			if (allGuard)
+			{
+				outputWritten = 0;
+			}
+		}
+	}
+	FL_UT_CHECK(guardIntact, "FlRandomUtSizesStayInBounds");
+	FL_UT_CHECK(outputWritten, "FlRandomUtSizesStayInBounds");
+}
+
+// Consecutive calls must never be given the same key stream.
+// One-block calls are interleaved with odd-sized calls that leave a partial block.
+// Each one-block output must not start with the output of the odd-sized call before it,
+// which would happen if a partially used block were given out again.
+// P(false failure of the prefix check) <= 2048 * 2^-56 ~= 2.8e-14.
+// All one-block outputs must also be distinct.
+// P(false failure of the distinctness check) ~= 4096^2 / 2^129 ~= 2.5e-32.
+static void FlRandomUtNoRepeatedBlocksAcrossCalls(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static uint8_t blocks[FL_RANDOM_UT_REPEAT_BLOCK_COUNT][FL_RANDOM_UT_BLOCK_SIZE];
+	uint8_t oddBytes[FL_RANDOM_UT_REPEAT_LONG_ODD_SIZE];
+	int noRepeatOfPreviousCall = 1;
+	for (size_t i = 0; i < FL_RANDOM_UT_REPEAT_BLOCK_COUNT; i++)
+	{
+		size_t oddSize = (i & 1) ? FL_RANDOM_UT_REPEAT_SHORT_ODD_SIZE : FL_RANDOM_UT_REPEAT_LONG_ODD_SIZE;
+		FlGenerateRandomData(oddSize, oddBytes);
+		FlGenerateRandomData(FL_RANDOM_UT_BLOCK_SIZE, blocks[i]);
+		size_t compareSize = (oddSize < FL_RANDOM_UT_BLOCK_SIZE) ? oddSize : FL_RANDOM_UT_BLOCK_SIZE;
+		if (!memcmp(oddBytes, blocks[i], compareSize))
+		{
+			noRepeatOfPreviousCall = 0;
+		}
+	}
+	FL_UT_CHECK(noRepeatOfPreviousCall, "FlRandomUtNoRepeatedBlocksAcrossCalls");
+	FL_UT_CHECK(FlRandomUtAreBlocksDistinct(FL_RANDOM_UT_REPEAT_BLOCK_COUNT, blocks), "FlRandomUtNoRepeatedBlocksAcrossCalls");
+}
+
+typedef struct
+{
+	HANDLE startEvent;
+	uint8_t (*blocks)[FL_RANDOM_UT_BLOCK_SIZE];
+} FlRandomUtThreadContext;
+
+static DWORD WINAPI FlRandomUtGeneratorThread(_In_ LPVOID parameter)
+{
+	FlRandomUtThreadContext* context = (FlRandomUtThreadContext*)parameter;
+	(void)WaitForSingleObject(context->startEvent, INFINITE);
+	size_t blockIndex = 0;
+	for (size_t i = 0; i < FL_RANDOM_UT_THREAD_CALL_COUNT; i++)
+	{
+		size_t callBlockCount = (size_t)1 + (i & 1);
+		FlGenerateRandomData(callBlockCount * FL_RANDOM_UT_BLOCK_SIZE, context->blocks[blockIndex]);
+		blockIndex += callBlockCount;
+	}
+	return 0;
+}
+
+// Several threads generate blocks concurrently after being released at the same time.
+// If two threads were ever given the same key stream blocks, some blocks would be equal.
+// P(false failure) ~= 24576^2 / 2^129 ~= 9e-31.
+static void FlRandomUtNoRepeatedBlocksMultithreaded(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
+{
+	static uint8_t blocks[FL_RANDOM_UT_TOTAL_THREAD_BLOCK_COUNT][FL_RANDOM_UT_BLOCK_SIZE];
+	FlRandomUtThreadContext contexts[FL_RANDOM_UT_THREAD_COUNT];
+	HANDLE threads[FL_RANDOM_UT_THREAD_COUNT];
+	size_t threadCount = 0;
+	memset(blocks, 0, sizeof blocks);
+
+	HANDLE startEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+	FL_UT_CHECK(startEvent != NULL, "FlRandomUtNoRepeatedBlocksMultithreaded");
+	if (!startEvent)
+	{
+		return;
+	}
+
+	for (size_t i = 0; i < FL_RANDOM_UT_THREAD_COUNT; i++)
+	{
+		contexts[i].startEvent = startEvent;
+		contexts[i].blocks = &blocks[i * FL_RANDOM_UT_THREAD_BLOCK_COUNT];
+		threads[threadCount] = CreateThread(NULL, 0, FlRandomUtGeneratorThread, &contexts[i], 0, NULL);
+		if (threads[threadCount])
+		{
+			threadCount++;
+		}
+	}
+	FL_UT_CHECK(threadCount == FL_RANDOM_UT_THREAD_COUNT, "FlRandomUtNoRepeatedBlocksMultithreaded");
+
+	BOOL started = SetEvent(startEvent);
+	FL_UT_CHECK(started, "FlRandomUtNoRepeatedBlocksMultithreaded");
+	DWORD waitResult = WAIT_OBJECT_0;
+	if (threadCount)
+	{
+		waitResult = WaitForMultipleObjects((DWORD)threadCount, threads, TRUE, INFINITE);
+	}
+	FL_UT_CHECK(waitResult == WAIT_OBJECT_0, "FlRandomUtNoRepeatedBlocksMultithreaded");
+	for (size_t i = 0; i < threadCount; i++)
+	{
+		(void)CloseHandle(threads[i]);
+	}
+	(void)CloseHandle(startEvent);
+
+	if (threadCount == FL_RANDOM_UT_THREAD_COUNT && started && waitResult == WAIT_OBJECT_0)
+	{
+		FL_UT_CHECK(FlRandomUtAreBlocksDistinct(FL_RANDOM_UT_TOTAL_THREAD_BLOCK_COUNT, blocks), "FlRandomUtNoRepeatedBlocksMultithreaded");
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Test suite entry point
 // ---------------------------------------------------------------------------
@@ -419,4 +613,7 @@ void FlRandomUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount)
 	FL_UT_RUN_CASE(FlRandomUtRandom8BitNumberDelta);
 	FL_UT_RUN_CASE(FlRandomUtRandom16BitNumberDelta);
 	FL_UT_RUN_CASE(FlRandomUtRandom32BitNumberDelta);
+	FL_UT_RUN_CASE(FlRandomUtSizesStayInBounds);
+	FL_UT_RUN_CASE(FlRandomUtNoRepeatedBlocksAcrossCalls);
+	FL_UT_RUN_CASE(FlRandomUtNoRepeatedBlocksMultithreaded);
 }
