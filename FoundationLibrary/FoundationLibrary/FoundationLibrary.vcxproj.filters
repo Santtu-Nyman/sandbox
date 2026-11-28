@@ -78,10 +78,22 @@
     <ClInclude Include="ut\FlUt.h">
       <Filter>Header Files\ut</Filter>
     </ClInclude>
+    <ClInclude Include="ut\FlHttpUtReferenceData.h">
+      <Filter>Header Files\ut</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlIpAddress.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlUrl.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
     <ClInclude Include="include\FlAes256.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
     <ClInclude Include="include\FlVirtualHeap.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\FlBlockPool.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
     <ClInclude Include="include\FlApplicationData.h">
@@ -211,6 +223,24 @@
     </ClCompile>
     <ClCompile Include="source\FlVirtualHeap.c">
       <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlBlockPool.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlIpAddress.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlIpAddressUt.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="source\FlUrl.c">
+      <Filter>Source Files\source</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlUrlUt.c">
+      <Filter>Source Files\ut</Filter>
+    </ClCompile>
+    <ClCompile Include="ut\FlBlockPoolUt.c">
+      <Filter>Source Files\ut</Filter>
     </ClCompile>
     <ClCompile Include="source\FlApplicationData.c">
       <Filter>Source Files\source</Filter>

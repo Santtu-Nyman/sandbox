@@ -90,7 +90,7 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
     </ClCompile>
     <Link>
@@ -104,7 +104,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
     </ClCompile>
     <Link>
@@ -118,7 +118,7 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <ExceptionHandling>false</ExceptionHandling>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
@@ -135,7 +135,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;FL_FLOAT_STRING_ENABLE_DOUBLE_SUPPORT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <StringPooling>true</StringPooling>
       <ExceptionHandling>false</ExceptionHandling>
@@ -153,11 +153,13 @@
   <ItemGroup>
     <ClInclude Include="include\FlAes256.h" />
     <ClInclude Include="include\FlApplicationData.h" />
+    <ClInclude Include="include\FlBlockPool.h" />
     <ClInclude Include="include\FlCrc32.h" />
     <ClInclude Include="include\FlFloatString.h" />
     <ClInclude Include="include\FlFraction64.h" />
     <ClInclude Include="include\flHRESULT.h" />
     <ClInclude Include="include\FlHttp.h" />
+    <ClInclude Include="include\FlIpAddress.h" />
     <ClInclude Include="include\FlMd5.h" />
     <ClInclude Include="include\FlPbkdf2Sha256Hmac.h" />
     <ClInclude Include="include\FlRandom.h" />
@@ -174,19 +176,23 @@
     <ClInclude Include="include\FlShake128.h" />
     <ClInclude Include="include\FlShake256.h" />
     <ClInclude Include="include\FlUnicode.h" />
+    <ClInclude Include="include\FlUrl.h" />
     <ClInclude Include="include\FlUuid.h" />
     <ClInclude Include="include\FlVirtualHeap.h" />
     <ClInclude Include="include\FlWin32CommandLine.h" />
     <ClInclude Include="include\FlWin32FilePath.h" />
+    <ClInclude Include="ut\FlHttpUtReferenceData.h" />
     <ClInclude Include="ut\FlUt.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="source\FlAes256.c" />
     <ClCompile Include="source\FlApplicationData.c" />
+    <ClCompile Include="source\FlBlockPool.c" />
     <ClCompile Include="source\FlCrc32.c" />
     <ClCompile Include="source\FlFloatString.c" />
     <ClCompile Include="source\FlFraction64.c" />
     <ClCompile Include="source\FlHttp.c" />
+    <ClCompile Include="source\FlIpAddress.c" />
     <ClCompile Include="source\FlMd5.c" />
     <ClCompile Include="source\FlPbkdf2Sha256Hmac.c" />
     <ClCompile Include="source\FlRandom.c" />
@@ -202,16 +208,19 @@
     <ClCompile Include="source\FlShake128.c" />
     <ClCompile Include="source\FlShake256.c" />
     <ClCompile Include="source\FlUnicode.c" />
+    <ClCompile Include="source\FlUrl.c" />
     <ClCompile Include="source\FlUuid.c" />
     <ClCompile Include="source\FlVirtualHeap.c" />
     <ClCompile Include="source\FlWin32CommandLine.c" />
     <ClCompile Include="source\FlWin32FilePath.c" />
     <ClCompile Include="ut\FlAes256Ut.c" />
     <ClCompile Include="ut\FlApplicationDataUt.c" />
+    <ClCompile Include="ut\FlBlockPoolUt.c" />
     <ClCompile Include="ut\FlCrc32Ut.c" />
     <ClCompile Include="ut\FlFloatStringUt.c" />
     <ClCompile Include="ut\FlFraction64Ut.c" />
     <ClCompile Include="ut\FlHttpUt.c" />
+    <ClCompile Include="ut\FlIpAddressUt.c" />
     <ClCompile Include="ut\FlMd5Ut.c" />
     <ClCompile Include="ut\FlPbkdf2Sha256HmacUt.c" />
     <ClCompile Include="ut\FlRandomFileNameUt.c" />
@@ -227,6 +236,7 @@
     <ClCompile Include="ut\FlShake128Ut.c" />
     <ClCompile Include="ut\FlShake256Ut.c" />
     <ClCompile Include="ut\FlUnicodeUt.c" />
+    <ClCompile Include="ut\FlUrlUt.c" />
     <ClCompile Include="ut\FlUtMain.c" />
     <ClCompile Include="ut\FlUuidUt.c" />
     <ClCompile Include="ut\FlVirtualHeapUt.c" />

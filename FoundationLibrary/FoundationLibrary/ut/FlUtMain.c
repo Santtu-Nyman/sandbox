@@ -72,6 +72,7 @@ void FlAes256UtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlWin32FilePathUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlWin32CommandLineUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlVirtualHeapUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
+void FlBlockPoolUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlHttpUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlApplicationDataUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
 void FlFloatStringUtRun(_Inout_ size_t* testCount, _Inout_ size_t* failCount);
@@ -126,6 +127,7 @@ int main(void)
 	FL_UT_RUN_CATEGORY("Win32FilePath",      FlWin32FilePathUtRun,    &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("Win32CommandLine",   FlWin32CommandLineUtRun, &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("VirtualHeap",        FlVirtualHeapUtRun,      &testCount, &failCount);
+	FL_UT_RUN_CATEGORY("BlockPool",          FlBlockPoolUtRun,        &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("HTTP",               FlHttpUtRun,             &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("ApplicationData",    FlApplicationDataUtRun,  &testCount, &failCount);
 	FL_UT_RUN_CATEGORY("FloatString",        FlFloatStringUtRun,      &testCount, &failCount);
