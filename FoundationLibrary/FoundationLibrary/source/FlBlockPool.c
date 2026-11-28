@@ -78,7 +78,7 @@ static int FlBlockPoolInternalIsPoolBlock(_In_ const FlBlockPool* pool, _In_ con
 }
 #endif // !NDEBUG
 
-HRESULT FlBlockPoolCreate(_In_ size_t bufferSize, _Out_writes_bytes_opt_(bufferSize) void* buffer, _In_ size_t blockSize, _In_ size_t blockCount, _Out_ size_t* requiredBufferSize)
+HRESULT FlBlockPoolCreate(_In_ size_t bufferSize, _Out_writes_bytes_opt_(bufferSize) _When_(bufferSize != 0, _Pre_notnull_) void* buffer, _In_ size_t blockSize, _In_ size_t blockCount, _Out_ size_t* requiredBufferSize)
 {
 	if (requiredBufferSize == NULL)
 	{

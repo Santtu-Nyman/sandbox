@@ -104,7 +104,7 @@ typedef struct FlBlockPool
 // static buffer. The macro does not check for overflow; FlBlockPoolCreate does.
 #define FL_BLOCK_POOL_REQUIRED_SIZE(BLOCK_SIZE, BLOCK_COUNT) (FL_BLOCK_POOL_HEADER_SIZE + FL_BLOCK_POOL_BLOCK_STRIDE(BLOCK_SIZE) * ((size_t)(BLOCK_COUNT)))
 
-HRESULT FlBlockPoolCreate(_In_ size_t bufferSize, _Out_writes_bytes_opt_(bufferSize) void* buffer, _In_ size_t blockSize, _In_ size_t blockCount, _Out_ size_t* requiredBufferSize);
+HRESULT FlBlockPoolCreate(_In_ size_t bufferSize, _Out_writes_bytes_opt_(bufferSize) _When_(bufferSize != 0, _Pre_notnull_) void* buffer, _In_ size_t blockSize, _In_ size_t blockCount, _Out_ size_t* requiredBufferSize);
 /*
 	Procedure:
 			FlBlockPoolCreate
